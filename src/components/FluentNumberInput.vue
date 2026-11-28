@@ -8,7 +8,7 @@
 </template>
 
 <script setup>
-import { Icon } from '@iconify/vue'
+import { Icon } from '../fluentIcons'
 const props = defineProps({ modelValue: { type: Number, required: true }, min: { type: Number, required: true }, max: { type: Number, required: true }, step: { type: Number, default: 1 }, unit: { type: String, default: '' } })
 const emit = defineEmits(['update:modelValue', 'change'])
 function setValue(value) { const next = Math.min(props.max, Math.max(props.min, Number(value) || props.min)); emit('update:modelValue', next); emit('change', next) }

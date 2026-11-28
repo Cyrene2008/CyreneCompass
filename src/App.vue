@@ -1,16 +1,16 @@
 <template>
-  <div ref="shellRef" class="app-shell" :class="[{ dark: settings.dark, transitioning }, `${mode}-mode`]" :style="shellStyle" @contextmenu.prevent @pointermove="noteActivity" @pointerdown="noteActivity" @keydown="noteActivity">
-    <div v-if="mode === 'ball'" class="ball-wrap mode-surface">
-      <button class="floating-ball" :class="{ 'image-ball': settings.ballStyle === 'image', 'text-ball': settings.ballStyle === 'text' }" :style="ballStyle" :aria-label="t('settings')" @contextmenu.prevent @pointerdown.prevent="onBallDown" @pointermove.prevent="onBallMove" @pointerup.prevent="onBallUp" @pointercancel.prevent="onBallCancel">
-        <img v-if="settings.ballStyle === 'image'" :src="settings.ballImage" alt="" />
+  <div ref="shellRef" class="app-shell" :class="[{ dark: settings.dark, light: !settings.dark, 'reduce-motion': settings.reduceMotion, transitioning, 'compass-motion': entering || folding, 'translucent-panel': settings.compassOpacity < 100 }, `${mode}-mode`]" :style="shellStyle" @contextmenu.prevent @pointermove="noteActivity" @pointerdown="noteActivity" @keydown="noteActivity">
+    <div v-show="mode === 'ball' || folding" class="ball-wrap mode-surface" :class="{ 'ball-at-origin': folding, 'ball-awakening': opening }" :style="originStyle">
+      <button class="floating-ball" :class="{ 'image-error': settings.ballStyle === 'image' && failedBallImage === settings.ballImage, 'image-ball': settings.ballStyle === 'image', 'text-ball': settings.ballStyle === 'text' }" :style="ballStyle" :aria-label="t('dialCenter')" @contextmenu.prevent @pointerdown.prevent="onBallDown" @pointermove.prevent="onBallMove" @pointerup.prevent="onBallUp" @pointercancel.prevent="onBallCancel" @lostpointercapture="onBallCancel" @click="keyboardActivate($event, openCompass)">
+        <img v-if="settings.ballStyle === 'image' && failedBallImage !== settings.ballImage" ref="ballImageRef" :src="settings.ballImage" alt="" @error="failedBallImage = settings.ballImage" />
         <span v-else-if="settings.ballStyle === 'text'" class="ball-text"><span v-for="line in ballTextLines" :key="line">{{ line }}</span></span>
         <Icon v-else icon="fluent:compass-northwest-24-filled" />
       </button>
     </div>
 
-    <div v-else-if="mode === 'compass'" class="compass-view mode-surface">
-      <header class="compass-titlebar" @pointerdown="onTitlebarPointerDown" @pointermove="onTitlebarPointerMove" @pointerup="onTitlebarPointerUp" @pointercancel="onTitlebarPointerCancel">
-        <div class="brand"><img src="/cyrene.png" alt="" /><strong>Cyreneの罗盘</strong></div>
+    <div v-if="mode === 'compass'" class="compass-view mode-surface" :class="{ 'compass-unfold': entering, 'compass-fold': folding }" :style="originStyle" @animationend.self="entering = false" @animationcancel.self="entering = false">
+      <header class="compass-titlebar" @pointerdown="onTitlebarPointerDown" @pointermove="onTitlebarPointerMove" @pointerup="onTitlebarPointerUp" @pointercancel="onTitlebarPointerCancel" @lostpointercapture="onTitlebarPointerCancel">
+        <div class="brand"><img src="/cyrene-ui.png" alt="" /><strong>Cyreneの罗盘</strong></div>
         <button class="icon-btn" :title="t('settings')" @click="openSettings"><Icon icon="fluent:settings-24-regular" /></button>
       </header>
       <main class="compass-stage">
@@ -22,23 +22,27 @@
             <span class="item-label">{{ item.label }}</span>
             <Icon v-if="item.children?.length" class="item-chevron" icon="fluent:chevron-right-16-regular" /></template>
           </component>
-          <button class="compass-center" @pointerdown.prevent="onCenterPointerDown" @pointermove.prevent="onCenterPointerMove" @pointerup.prevent="onCenterPointerUp" @pointercancel.prevent="onCenterPointerCancel"><Icon :icon="breadcrumb.length ? 'fluent:arrow-left-24-regular' : 'fluent:dismiss-24-regular'" /></button>
+          <button class="compass-center" :aria-label="t('backToBall')" @pointerdown.prevent="onCenterPointerDown" @pointermove.prevent="onCenterPointerMove" @pointerup.prevent="onCenterPointerUp" @pointercancel.prevent="onCenterPointerCancel" @lostpointercapture="onCenterPointerCancel" @click="keyboardActivate($event, activateCenter)"><Icon :icon="breadcrumb.length ? 'fluent:arrow-left-24-regular' : 'fluent:dismiss-24-regular'" /></button>
         </div>
       </main>
       <span class="version-badge">v{{ version }}</span>
     </div>
 
-    <div v-else class="settings-view mode-surface">
-      <header class="titlebar" @pointerdown="onTitlebarPointerDown" @pointermove="onTitlebarPointerMove" @pointerup="onTitlebarPointerUp" @pointercancel="onTitlebarPointerCancel"><div class="brand"><img src="/cyrene.png" alt="" /><strong>Cyreneの罗盘</strong></div><button class="icon-btn close-window-btn" :title="t('backToBall')" @click="returnToBall"><Icon icon="fluent:dismiss-24-regular" /></button></header>
+    <div v-else-if="mode === 'settings'" class="settings-view mode-surface">
+      <header class="titlebar" @pointerdown="onTitlebarPointerDown" @pointermove="onTitlebarPointerMove" @pointerup="onTitlebarPointerUp" @pointercancel="onTitlebarPointerCancel"><div class="brand"><img src="/cyrene-ui.png" alt="" /><strong>Cyreneの罗盘</strong></div><button class="icon-btn close-window-btn" :title="t('backToBall')" @click="returnToBall"><Icon icon="fluent:dismiss-24-regular" /></button></header>
       <div class="settings-layout">
-        <aside class="dock"><button v-for="item in dockItems" :key="item.id" class="dock-item" :class="{ active: section === item.id }" @click="section = item.id"><Icon :icon="item.icon" /><label>{{ t(item.label) }}</label></button></aside>
+        <aside class="dock"><button v-for="item in dockItems" :key="item.id" class="dock-item" :class="{ active: section === item.id }" :aria-label="t(item.label)" :aria-current="section === item.id ? 'page' : undefined" @click="selectSection(item.id)"><Icon :icon="item.icon" /><label>{{ t(item.label) }}</label></button></aside>
         <main ref="settingsContentRef" class="settings-content">
-          <Transition :css="false" mode="out-in" @enter="onPageEnter" @leave="onPageLeave">
           <section v-if="section === 'general'" key="general">
             <h1>{{ t('general') }}</h1><p class="lead">{{ t('generalLead') }}</p>
-            <div class="setting-card"><h2>{{ t('theme') }}</h2><div class="segmented"><button :class="{ active: settings.theme === 'peach' }" @click="setTheme('peach')">{{ t('peach') }}</button><button :class="{ active: settings.theme === 'fluent' }" @click="setTheme('fluent')">Fluent</button><button :class="{ active: settings.theme === 'custom' }" @click="setTheme('custom')">{{ t('custom') }}</button></div><label class="field"><span>{{ t('language') }}</span><select v-model="settings.language" @change="persist"><option value="zh">简体中文</option><option value="en">English</option></select></label><label v-if="settings.theme === 'custom'" class="field color-field"><span>{{ t('accent') }}</span><span><input v-model="settings.accent" type="color" @change="persist" /><code>{{ settings.accent }}</code></span></label><div class="field"><span>{{ t('dark') }}</span><FluentSwitch v-model="settings.dark" @change="persist" /></div></div>
-            <div class="setting-card"><h2>{{ t('appearance') }}</h2><label class="field"><span>{{ t('ballStyle') }}</span><select v-model="settings.ballStyle" @change="persist"><option value="text">{{ t('textBall') }}</option><option value="solid">{{ t('iconBall') }}</option><option value="image">{{ t('image') }}</option></select></label><template v-if="settings.ballStyle !== 'image'"><label class="field color-field"><span>{{ t('ballColor') }}</span><input v-model="settings.ballColor" type="color" @change="persist" /></label><label v-if="settings.ballStyle === 'text'" class="field"><span>{{ t('ballText') }}</span><input class="ball-text-input" :value="settings.ballText" :placeholder="t('ballTextPlaceholder')" maxlength="4" @input="setBallText" @change="persist" /></label></template><label v-else class="field"><span>{{ t('chooseBallImage') }}</span><button class="secondary-btn" @click="chooseBallImage"><Icon icon="fluent:image-add-24-regular" />{{ t('chooseBallImage') }}</button></label><label v-if="settings.ballStyle === 'text' || settings.ballStyle === 'image'" class="field radius-field"><span>{{ t('ballRadius') }}</span><span class="radius-control"><input v-model.number="settings.ballRadius" type="range" min="0" max="50" step="1" @input="persist" /><output>{{ settings.ballRadius }}%</output></span></label><NumberField v-model="settings.ballSize" :label="t('ballSize')" unit="px" :min="44" :max="160" @change="persist"/><NumberField v-model="settings.ballOpacity" :label="t('ballOpacity')" unit="%" :min="25" :max="100" @change="persist"/><NumberField v-model="settings.compassOpacity" :label="t('compassOpacity')" unit="%" :min="55" :max="100" @change="persist"/><NumberField v-model="settings.compassSize" :label="t('compassSize')" unit="px" :min="420" :max="820" :step="10" @change="persist"/><div class="field scale-field"><span>{{ t('uiScale') }}</span><div class="scale-apply"><FluentNumberInput v-model="uiScaleDraft" unit="%" :min="50" :max="150" :step="5"/><button class="primary-btn compact-btn" @click="applyUiScale">{{ t('apply') }}</button></div></div><NumberField v-model="settings.iconSize" :label="t('iconSize')" unit="px" :min="24" :max="72" @change="persist"/><NumberField v-model="settings.fontSize" :label="t('fontSize')" unit="px" :min="11" :max="26" @change="persist"/><label class="field"><span>{{ t('fontFamily') }}</span><select v-model="settings.fontFamily" @change="persist"><option value="MiSans">MiSans</option><option value="HarmonyOS">HarmonyOS Sans SC</option><option value="Segoe UI Variable">Segoe UI Variable</option><option value="Microsoft YaHei UI">Microsoft YaHei UI</option></select></label></div>
-            <div class="setting-card"><h2>{{ t('behavior') }}</h2><div class="field"><span>{{ t('autoHide') }}</span><FluentSwitch v-model="settings.autoHide" @change="persist" /></div><NumberField v-model="settings.autoHideSeconds" :label="t('autoHideSeconds')" :unit="t('seconds')" :min="3" :max="30" @change="persist"/><div class="field"><span>{{ t('tabCompass') }}</span><FluentSwitch v-model="settings.tabCompass" @change="persist" /></div><template v-if="settings.tabCompass"><NumberField v-model="settings.tabCompassHold" :label="t('tabCompassHold')" :unit="t('seconds')" :min="0.5" :max="2" :step="0.1" @change="persist"/><div class="field"><span>{{ t('tabCompassHijack') }}</span><FluentSwitch v-model="settings.tabCompassHijack" @change="persist" /></div><p v-if="settings.tabCompassHijack" class="tab-compass-hint">{{ t('tabCompassHijackHint') }}</p><p class="tab-compass-hint">{{ t('tabCompassHint') }}</p></template></div>
+            <div class="setting-card"><h2>{{ t('theme') }}</h2><div class="segmented"><button :class="{ active: settings.theme === 'peach' }" @click="setTheme('peach')">{{ t('peach') }}</button><button :class="{ active: settings.theme === 'fluent' }" @click="setTheme('fluent')">Fluent</button><button :class="{ active: settings.theme === 'custom' }" @click="setTheme('custom')">{{ t('custom') }}</button></div><SettingSelect v-model="settings.language" :label="t('language')" :options="languageOptions" @change="persist" />
+            <p class="tab-compass-hint">{{ t('onlineHint') }}</p>
+            <div v-if="translationStatus" class="field" role="status"><small>{{ t(translationStatus) }}</small><button v-if="['translationOffline','translationFallback','translationUnsaved'].includes(translationStatus)" class="secondary-btn" @click="retryTranslation">{{ t('retryTranslation') }}</button></div><label v-if="settings.theme === 'custom'" class="field color-field"><span>{{ t('accent') }}</span><span><input v-model="settings.accent" type="color" @change="persist" /><code>{{ settings.accent }}</code></span></label><div class="field"><span>{{ t('dark') }}</span><FluentSwitch v-model="settings.dark" @change="persist" /></div></div>
+            <div class="setting-card"><h2>{{ t('appearance') }}</h2><SettingSelect v-model="settings.ballStyle" :label="t('ballStyle')" :options="ballStyleOptions" @change="persist" /><template v-if="settings.ballStyle !== 'image'"><label class="field color-field"><span>{{ t('ballColor') }}</span><input v-model="settings.ballColor" type="color" @change="persist" /></label><label v-if="settings.ballStyle === 'text'" class="field"><span>{{ t('ballText') }}</span><input class="ball-text-input" :value="settings.ballText" :placeholder="t('ballTextPlaceholder')" maxlength="4" @input="setBallText" @change="persist" /></label></template><label v-else class="field"><span>{{ t('chooseBallImage') }}</span><button class="secondary-btn" @click="chooseBallImage"><Icon icon="fluent:image-add-24-regular" />{{ t('chooseBallImage') }}</button></label><label v-if="settings.ballStyle === 'text' || settings.ballStyle === 'image'" class="field radius-field"><span>{{ t('ballRadius') }}</span><span class="radius-control"><input v-model.number="settings.ballRadius" type="range" min="0" max="50" step="1" @input="persist" /><output>{{ settings.ballRadius }}%</output></span></label><NumberField v-model="settings.ballSize" :label="t('ballSize')" unit="px" :min="44" :max="160" @change="persist"/><NumberField v-model="settings.ballOpacity" :label="t('ballOpacity')" unit="%" :min="25" :max="100" @change="persist"/><NumberField v-model="settings.compassOpacity" :label="t('compassOpacity')" unit="%" :min="55" :max="100" @change="persist"/><NumberField v-model="settings.compassSize" :label="t('compassSize')" unit="px" :min="420" :max="820" :step="10" @change="persist"/><div class="field scale-field"><span>{{ t('uiScale') }}</span><div class="scale-apply"><FluentNumberInput v-model="uiScaleDraft" unit="%" :min="50" :max="150" :step="5"/><button class="primary-btn compact-btn" @click="applyUiScale">{{ t('apply') }}</button></div></div><NumberField v-model="settings.iconSize" :label="t('iconSize')" unit="px" :min="24" :max="72" @change="persist"/><NumberField v-model="settings.fontSize" :label="t('fontSize')" unit="px" :min="11" :max="26" @change="persist"/><SettingSelect v-model="settings.fontFamily" :label="t('fontFamily')" :options="fontOptions" @change="persist" /></div>
+            <div class="setting-card"><h2>{{ t('behavior') }}</h2>
+              <div class="field"><span>{{ t('reduceMotion') }}</span><FluentSwitch v-model="settings.reduceMotion" :aria-label="t('reduceMotion')" aria-describedby="motion-hint" @change="persist" /></div>
+              <p id="motion-hint" class="tab-compass-hint">{{ t('reduceMotionHint') }}</p>
+              <div class="field"><span>{{ t('autoHide') }}</span><FluentSwitch v-model="settings.autoHide" @change="persist" /></div><NumberField v-model="settings.autoHideSeconds" :label="t('autoHideSeconds')" :unit="t('seconds')" :min="3" :max="30" @change="persist"/><div class="field"><span>{{ t('tabCompass') }}</span><FluentSwitch v-model="settings.tabCompass" @change="persist" /></div><template v-if="settings.tabCompass"><NumberField v-model="settings.tabCompassHold" :label="t('tabCompassHold')" :unit="t('seconds')" :min="0.5" :max="2" :step="0.1" @change="persist"/><div class="field"><span>{{ t('tabCompassHijack') }}</span><FluentSwitch v-model="settings.tabCompassHijack" @change="persist" /></div><p v-if="settings.tabCompassHijack" class="tab-compass-hint">{{ t('tabCompassHijackHint') }}</p><p class="tab-compass-hint">{{ t('tabCompassHint') }}</p></template></div>
             <div class="setting-card"><h2>{{ t('startup') }}</h2><div class="field"><span>{{ t('scheduled') }}</span><FluentSwitch v-model="settings.autoStart" @change="toggleStartup('scheduled')" /></div><div class="field"><span>{{ t('registry') }}</span><FluentSwitch v-model="settings.registryStart" @change="toggleStartup('registry')" /></div></div>
           </section>
           <section v-else-if="section === 'actions'" key="actions">
@@ -67,7 +71,7 @@
                 <template v-if="selectedItem">
                 <div class="inspector-head"><button class="inspector-icon" :title="t('chooseIcon')" @click="openIconPicker(selectedItem)"><img v-if="selectedItem.iconMode === 'custom' && selectedItem.customIcon" :src="selectedItem.customIcon" alt="" /><img v-else-if="selectedItem.iconMode !== 'iconify' && selectedItem.systemIcon" :src="selectedItem.systemIcon" alt="" /><Icon v-else :icon="selectedItem.icon || 'fluent:app-generic-24-regular'" /></button><strong>{{ selectedItem.label || t('emptyAction') }}</strong></div>
                 <label class="field"><span>{{ t('label') }}</span><input v-model="selectedItem.label" :placeholder="t('label')" @change="persist" /></label>
-                <label class="field"><span>{{ t('operation') }}</span><select :value="editorKindOf(selectedItem)" @change="setItemKind($event, selectedItem)"><option v-for="opt in kindOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option></select></label>
+                <SettingSelect :model-value="editorKindOf(selectedItem)" :label="t('operation')" :options="kindOptions" @change="setItemKind($event, selectedItem)" />
                 <label v-if="!selectedItem.children" class="field"><input v-model="selectedItem.target" :placeholder="t('target')" @change="persist" /><button v-if="canBrowseTarget" class="secondary-btn browse-btn" @click="browseTarget"><Icon icon="fluent:folder-open-24-regular" />{{ t('chooseFile') }}</button></label>
                 <div v-if="!selectedItem.children" class="field"><span>{{ t('administrator') }}</span><FluentSwitch v-model="selectedItem.elevated" @change="persist" /></div>
                 <div class="inspector-actions">
@@ -84,21 +88,21 @@
           <section v-else key="about">
             <h1>{{ t('about') }}</h1>
             <div class="about-hero">
-              <img src="/cyrene.png" alt="Cyrene" />
+              <img src="/cyrene-ui.png" alt="Cyrene" />
               <div><h2>Cyreneの罗盘</h2><p>{{ t('aboutLead') }}</p><p class="muted">{{ t('version') }} {{ version }}</p></div>
             </div>
             <div class="about-details">
               <div><span>{{ t('author') }}</span><strong>Cyrene2008 (星海昔涟)</strong></div>
               <div><span>{{ t('copyright') }}</span><strong>Copyright (C) Cyrene2008 2026. All Rights Reserved.</strong></div>
-              <div><span>{{ t('license') }}</span><button class="inline-link" @click="openExternal('https://www.gnu.org/licenses/gpl-3.0.html')">GNU GPLv3<Icon icon="fluent:open-16-regular" /></button></div>
+              <div><span>{{ t('license') }}</span><button class="inline-link" @click="openExternal('https://www.gnu.org/licenses/gpl-3.0.html')">GNU GPLv3<Icon icon="fluent:open-24-regular" /></button></div>
             </div>
             <div class="about-actions"><button class="secondary-btn" @click="openExternal('https://github.com/Cyrene2008/CyreneCompass')"><Icon icon="fluent:code-24-regular" />{{ t('openRepository') }}</button></div>
-            <div class="about-powered"><Icon icon="fluent:code-20-regular" /><div><button class="inline-link powered-name" @click="openExternal('https://fluent.cyrene.hk')">Powered by VueFluentWidgets<Icon icon="fluent:open-16-regular" /></button><small>Fluent Design System for Vue · MIT License</small></div></div>
-            <div class="contributors-section"><h2>{{ t('contributors') }}</h2><div class="contributors-grid"><FluentCard v-for="person in contributors" :key="person.github" class="contributor-card"><FluentPersonPicture :src="person.avatar" :display-name="person.name" :size="58" /><div><strong>{{ person.name }}</strong><span>{{ person.alias }}</span><small>{{ person.roles }}</small><button class="inline-link" @click="openExternal(`https://github.com/${person.github}`)"><Icon icon="fluent:code-16-regular" />GitHub</button></div></FluentCard></div></div>
+            <div class="about-powered"><Icon icon="fluent:code-24-regular" /><div><button class="inline-link powered-name" @click="openExternal('https://fluent.cyrene.hk')">Powered by VueFluentWidgets<Icon icon="fluent:open-24-regular" /></button><small>Fluent Design System for Vue · MIT License</small></div></div>
+            <div class="contributors-section"><h2>{{ t('contributors') }}</h2><div class="contributors-grid"><FluentCard v-for="person in contributors" :key="person.github" class="contributor-card" material="solid"><FluentPersonPicture :src="person.avatar" :display-name="person.name" :size="58" /><div><strong>{{ person.name }}</strong><span>{{ person.alias }}</span><small>{{ person.roles }}</small><button class="inline-link" @click="openExternal(`https://github.com/${person.github}`)"><Icon icon="fluent:code-24-regular" />GitHub</button></div></FluentCard></div></div>
             <div class="update-section">
               <div class="update-heading"><div><h2>{{ t('softwareUpdate') }}</h2><p>{{ updateStatusText }}</p></div><button class="secondary-btn" :disabled="updateState.checking || updateState.downloading" @click="checkForUpdates(false)"><Icon :icon="updateState.checking ? 'fluent:arrow-sync-24-regular' : 'fluent:arrow-clockwise-24-regular'" :class="{ spinning: updateState.checking }" />{{ updateState.checking ? t('checkingUpdate') : t('checkUpdate') }}</button></div>
               <template v-if="updateState.available">
-                <div class="update-release"><strong>{{ t('newVersion') }} {{ updateState.version }}</strong><button v-if="updateState.releaseUrl" class="inline-link" @click="openExternal(updateState.releaseUrl)">{{ t('releaseNotes') }}<Icon icon="fluent:open-16-regular" /></button></div>
+                <div class="update-release"><strong>{{ t('newVersion') }} {{ updateState.version }}</strong><button v-if="updateState.releaseUrl" class="inline-link" @click="openExternal(updateState.releaseUrl)">{{ t('releaseNotes') }}<Icon icon="fluent:open-24-regular" /></button></div>
                 <button class="primary-btn" :disabled="updateState.downloading || !updateState.url" @click="downloadUpdate"><Icon icon="fluent:arrow-download-24-regular" />{{ updateState.downloading ? t('installingUpdate') : t('downloadInstall') }}</button>
               </template>
               <div v-if="updateState.downloading" class="update-progress" role="progressbar" :aria-valuenow="Math.round(updateState.progress)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${updateState.progress}%` }"></span></div>
@@ -107,12 +111,11 @@
             </div>
             <button class="danger-btn" @click="beginExit"><Icon icon="fluent:power-24-regular" />{{ t('quit') }}</button>
           </section>
-          </Transition>
         </main>
       </div>
     </div>
 
-    <div v-if="iconPickerItem" class="modal-layer"><div class="modal"><h2>{{ t('iconLibrary') }}</h2><input v-model="iconSearch" class="search" :placeholder="t('searchIcon')" /><div class="icon-grid"><button class="custom-icon-choice" :title="t('customIcon')" @click="chooseCustomItemIcon"><Icon icon="fluent:image-add-24-regular" /><span>{{ t('custom') }}</span></button><button v-for="name in filteredIcons" :key="name" :title="name" @click="chooseIcon(name)"><Icon :icon="name" /></button></div><div class="modal-actions"><button class="secondary-btn" @click="restoreSystemIcon">{{ t('useSystemIcon') }}</button><button class="primary-btn" @click="iconPickerItem = null">{{ t('close') }}</button></div></div></div>
+    <IconPicker v-if="iconPickerItem" :t="t" @choose="chooseIcon" @custom="chooseCustomItemIcon" @restore="restoreSystemIcon" @close="iconPickerItem = null" />
     <div v-if="exitStage" class="modal-layer"><div class="modal confirm-modal"><Icon class="confirm-icon" icon="fluent:warning-24-filled" /><h2>{{ exitText }}</h2><div class="modal-actions"><button class="secondary-btn" @click="exitSecondary">{{ exitStage === 3 ? t('confirm') : t('cancel') }}</button><button class="primary-btn" @click="exitPrimary">{{ exitStage === 3 ? t('cancel') : t('confirm') }}</button></div></div></div>
     <FloatingImageCropper v-if="cropSource" :source="cropSource" :title="t('cropBallImage')" :zoom-label="t('cropZoom')" :cancel-label="t('cancel')" :confirm-label="t('confirm')" @cancel="cropSource = ''" @confirm="saveCroppedBallImage" />
     <div v-if="toast" class="toast">{{ toast }}</div>
@@ -120,86 +123,306 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Icon, addCollection } from '@iconify/vue'
-import fluentCore from './fluent-core.json'
-import { gsap } from 'gsap'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { Icon, ensureActionIcons } from './fluentIcons'
+import IconPicker from './components/IconPicker.vue'
+import { prefersReducedMotion } from './utils/motion'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
+import './mainWindow.css'
 import { FluentCard, FluentPersonPicture } from 'vue-fluent-widgets'
 import { createThemeVariables, DEFAULT_ACCENT } from './theme'
-import { translate } from './i18n'
+import { useInterfaceLanguage } from './useInterfaceLanguage'
+import { extraLanguages } from './utils/onlineLocale'
 import FluentSwitch from './components/FluentSwitch.vue'
 import FluentNumberInput from './components/FluentNumberInput.vue'
 import NumberField from './components/SettingNumberField.vue'
+import SettingSelect from './components/SettingSelect.vue'
 import FloatingImageCropper from './components/FloatingImageCropper.vue'
-import { createPointerMoveState, exceedsDragThreshold, pointerDragTarget } from './utils/physicalDrag'
+import { createPointerMoveState, exceedsDragThreshold } from './utils/physicalDrag'
+import { createWindowModeSwitch, waitForFold } from './utils/windowModeSwitch'
 import { dataUrlByteLength, resolveBallRadius } from './utils/floatingBallStyle'
 import { positionForRestore } from './utils/windowPosition'
 import { CURRENT_VERSION, checkForUpdates, downloadUpdate, updateState } from './updater'
 
-addCollection(fluentCore)
-const version = CURRENT_VERSION; const mode = ref('ball'); const section = ref('general'); const breadcrumb = ref([]); const editBreadcrumb = ref([]); const toast = ref(''); const gridRef = ref(); const shellRef = ref(); const editorGridRef = ref(); const selectedId = ref(null); const hoverIndex = ref(-1); const draggingId = ref(null); const suppressNextClick = ref(false); const settingsContentRef = ref(); const reorder = ref(null); const iconPickerItem = ref(null); const iconSearch = ref(''); const exitStage = ref(0); const systemAccent = ref('#0078d4'); const cropSource = ref(''); const dragActive = ref(false); let idleTimer; let ballPointer; let centerPointer; let titlebarPointer; const transitioning = ref(false); const cleanups = []
+const version = CURRENT_VERSION; const mode = ref('ball'); const section = ref('general'); const breadcrumb = ref([]); const editBreadcrumb = ref([]); const toast = ref(''); const gridRef = ref(); const shellRef = ref(); const editorGridRef = ref(); const selectedId = ref(null); const hoverIndex = ref(-1); const draggingId = ref(null); const suppressNextClick = ref(false); const settingsContentRef = ref(); const reorder = ref(null); const iconPickerItem = ref(null); const exitStage = ref(0); const systemAccent = ref('#0078d4'); const cropSource = ref(''); const dragActive = ref(false); let idleTimer; const transitioning = ref(false); const cleanups = []
 const contributors = [{github:'Cyrene2008',name:'Cyrene2008',alias:'星海昔涟',roles:'Main Idea · Code · Design',avatar:'/avatars/Cyrene2008.png'},{github:'LeafS825',name:'LeafS825',alias:'叶背影',roles:'Idea · Code · Design',avatar:'/avatars/LeafS825.png'}]
-const iconNames = ref([])
-let fullIconsLoaded = false
-async function ensureFullIcons(){if(fullIconsLoaded)return;fullIconsLoaded=true;try{const all=(await import('./fluent-icons.json')).default;addCollection(all);iconNames.value=Object.keys(all.icons).map(name=>`fluent:${name}`)}catch{fullIconsLoaded=false}}
-const baseItems = () => [{ id:'1',label:'演示文稿',icon:'fluent:slide-text-24-regular',target:'powerpnt.exe',kind:'app'},{id:'2',label:'浏览器',icon:'fluent:globe-24-regular',target:'https://www.bing.com',kind:'url'},{id:'3',label:'文件',icon:'fluent:folder-24-regular',target:'explorer.exe',kind:'app'},{id:'4',label:'截图',icon:'fluent:screenshot-24-regular',target:'snippingtool.exe',kind:'app'},{id:'5',label:'进程查看',icon:'fluent:code-24-regular',target:'Get-Process | Select-Object -First 5',kind:'app',script:true},{id:'6',label:'终端',icon:'fluent:window-dev-tools-24-regular',target:'wt.exe',kind:'app'},{id:'7',label:'计算器',icon:'fluent:calculator-24-regular',target:'calc.exe',kind:'app'},{id:'8',label:'教学工具',icon:'fluent:toolbox-24-regular',children:[{id:'8-1',label:'记事本',icon:'fluent:notepad-24-regular',target:'notepad.exe',kind:'app'}]}]
+import { baseItems } from './utils/defaultItems'
+import { readSettings, createSettingsPersistence } from './settingsPersistence'
 function migrateLegacyDefaults(value){if(!value?.items)return value;const replacements=new Map([['1',['PowerPoint','fluent:slide-text-24-regular','powerpnt.exe','演示文稿','fluent:slide-text-24-regular','powerpnt.exe']],['2',['Browser','fluent:browser-24-regular','https://www.bing.com','浏览器','fluent:globe-24-regular','https://www.bing.com']],['3',['Files','fluent:folder-24-regular','','文件','fluent:folder-24-regular','explorer.exe']],['4',['Screenshot','fluent:camera-24-regular','snippingtool.exe','截图','fluent:screenshot-24-regular','snippingtool.exe']],['5',['PowerShell','fluent:code-24-regular','Get-Process | Select-Object -First 5','进程查看','fluent:code-24-regular','Get-Process | Select-Object -First 5']],['6',['Terminal','fluent:terminal-24-regular','wt.exe','终端','fluent:window-dev-tools-24-regular','wt.exe']],['7',['Calculator','fluent:calculator-24-regular','calc.exe','计算器','fluent:calculator-24-regular','calc.exe']],['8',['Tools','fluent:apps-24-regular','', '教学工具','fluent:toolbox-24-regular','']],['8-1',['Notepad','fluent:notepad-24-regular','notepad.exe','记事本','fluent:notepad-24-regular','notepad.exe']]]);const visit=items=>items?.forEach(item=>{if(!item)return;const rule=replacements.get(item.id);const oldTarget=item.target??'';if(rule&&item.label===rule[0]&&item.icon===rule[1]&&oldTarget===rule[2]){item.label=rule[3];item.icon=rule[4];if(!item.children)item.target=rule[5]}visit(item.children)});visit(value.items);return value}
 function migrateSettings(saved){if(!saved)return saved;if(saved.settingsVersion!==6){const usesLegacyDefaultBall=(saved.ballStyle??'solid')==='solid'&&(saved.ballColor??DEFAULT_ACCENT).toLowerCase()===DEFAULT_ACCENT;const ballStyle=usesLegacyDefaultBall?'text':(saved.ballStyle??'text');saved={...saved,settingsVersion:6,uiScale:saved.uiScale??100,iconSize:saved.iconSize??42,fontSize:saved.fontSize??15,ballRadius:saved.ballRadius??(ballStyle==='image'?(saved.ballImageCrop?50:0):50),ballStyle,ballText:saved.ballText??'罗盘'}}const visitKinds=list=>list?.forEach(item=>{if(!item)return;if(!item.children){const k=item.kind;if(k==='script'){item.kind='app';item.script=true}else if(!['app','file','folder','url'].includes(k)){item.kind=(k==='action'||!k)&&/^https?:\/\//i.test(item.target||'')?'url':(k==='action'||!k?'app':'file')}}visitKinds(item.children)});visitKinds(saved.items);if(!saved.fontFamily)saved.fontFamily='MiSans';return saved}
-const settings = ref({ settingsVersion:6,language:'zh',theme:'peach',accent:DEFAULT_ACCENT,dark:false,ballStyle:'text',ballText:'罗盘',ballColor:DEFAULT_ACCENT,ballSize:72,ballOpacity:86,compassOpacity:100,compassSize:560,uiScale:100,iconSize:42,fontSize:15,fontFamily:'MiSans',ballImage:'/cyrene.png',ballRadius:50,autoHide:true,autoHideSeconds:10,tabCompass:true,tabCompassHold:1,tabCompassHijack:false,autoStart:false,registryStart:false,items:baseItems() })
+const settings = ref({ settingsVersion:6,language:'zh',theme:'peach',accent:DEFAULT_ACCENT,dark:false,reduceMotion:false,ballStyle:'text',ballText:'罗盘',ballColor:DEFAULT_ACCENT,ballSize:72,ballOpacity:86,compassOpacity:100,compassSize:560,uiScale:100,iconSize:42,fontSize:15,fontFamily:'MiSans',ballImage:'/cyrene.png',ballRadius:50,autoHide:true,autoHideSeconds:10,tabCompass:true,tabCompassHold:1,tabCompassHijack:false,autoStart:false,registryStart:false,items:baseItems() })
 const uiScaleDraft = ref(settings.value.uiScale)
-async function loadPersistedSettings(){let saved=null;try{saved=await invoke('load_settings')}catch{}if(!saved){try{saved=JSON.parse(localStorage.getItem('cyrene-compass-settings')||'null')}catch{}if(saved){try{localStorage.removeItem('cyrene-compass-settings')}catch{}}}saved=migrateLegacyDefaults(saved);saved=migrateSettings(saved);if(saved){settings.value={...settings.value,...saved};settings.value.settingsVersion=6;editableItems.value=settings.value.items.map(x=>x?{...x}:x);uiScaleDraft.value=settings.value.uiScale;scanItemsForFullIcons(settings.value.items)}persist()}
+const persistence = createSettingsPersistence(() => settings.value, () => systemAccent.value)
+onBeforeUnmount(persistence.close)
+async function loadPersistedSettings() {
+  const { value, migrate } = await readSettings()
+  const oldVersion = value?.settingsVersion
+  const saved = migrateSettings(migrateLegacyDefaults(value))
+  if (saved) {
+    settings.value = { ...settings.value, ...saved, settingsVersion: 6 }
+    if (!Array.isArray(settings.value.items)) settings.value.items = baseItems()
+    editableItems.value = settings.value.items.map(x => x ? { ...x } : x)
+    uiScaleDraft.value = settings.value.uiScale
+  }
+  persistence.publish()
+  if (saved && (migrate || oldVersion !== 6)) persistence.save()
+}
+
 const editableItems = ref(settings.value.items.map(x => ({...x})))
 const currentEditableItems = computed(() => editBreadcrumb.value.length ? editBreadcrumb.value.at(-1).children : editableItems.value)
-const t = key => translate(settings.value.language, key)
+const { t, status: translationStatus, retry: retryTranslation } = useInterfaceLanguage(() => settings.value.language)
+const languageOptions = [['zh','简体中文'], ['en','English'], ...extraLanguages].map(([value, label]) => ({ value, label }))
+const ballStyleOptions = computed(() => [['text','textBall'], ['solid','iconBall'], ['image','image']].map(([value, key]) => ({ value, label: t(key) })))
+const fontOptions = ['MiSans','HarmonyOS','Segoe UI Variable','Microsoft YaHei UI'].map(value => ({ value, label: value === 'HarmonyOS' ? 'HarmonyOS Sans SC' : value }))
 const dockItems = [{id:'general',icon:'fluent:settings-24-regular',label:'general'},{id:'actions',icon:'fluent:grid-24-regular',label:'actions'},{id:'about',icon:'fluent:info-24-regular',label:'about'}]
 const compassItems = computed(() => Array.from({length:8},(_,i)=>(breadcrumb.value.length ? breadcrumb.value.at(-1).children : editableItems.value)[i] || {id:`empty-${i}`,label:''}))
-const filteredIcons = computed(() => iconNames.value.filter(x => x.includes(iconSearch.value.toLowerCase())))
 const editorSlots = computed(() => Array.from({ length: 8 }, (_, i) => ({ item: currentEditableItems.value[i] || null })))
 const ballTextLines = computed(() => {const chars=Array.from(settings.value.ballText || '罗盘').slice(0,4);return chars.length<=2?[chars.join('')]:[chars.slice(0,2).join(''),chars.slice(2).join('')]})
 const shellStyle = computed(() => { const scale = mode.value === 'ball' ? 1 : settings.value.uiScale / 100; const accent = settings.value.theme === 'fluent' ? systemAccent.value : settings.value.theme === 'peach' ? DEFAULT_ACCENT : settings.value.accent; return {...createThemeVariables(accent, settings.value.dark, settings.value.theme === 'fluent'),'--ui-scale':scale,'--item-min':`${32/scale}px`,'--icon-size':`${settings.value.iconSize}px`,'--item-font-size':`${settings.value.fontSize}px`,'--font-ui':`'${settings.value.fontFamily}', 'MiSans', 'HarmonyOS', 'Segoe UI Variable', sans-serif`,'--panel-alpha':settings.value.compassOpacity/100} })
+// FluentSelect teleports its list to body, outside the themed window surface.
+watchEffect(() => {
+  const root = document.documentElement
+  for (const key of ['--font-ui','--bg-card-solid','--bg-hover','--text-primary','--accent','--accent-50','--border-default'])
+    root.style.setProperty(key, shellStyle.value[key])
+  root.classList.toggle('light', !settings.value.dark)
+  root.classList.toggle('dark', settings.value.dark)
+})
 const ballStyle = computed(() => ({width:`${settings.value.ballSize}px`,height:`${settings.value.ballSize}px`,opacity:settings.value.ballOpacity/100,background:settings.value.ballStyle==='image'?'transparent':settings.value.ballColor,'--ball-radius':`${resolveBallRadius(settings.value.ballStyle,settings.value.ballRadius)}%`,'--ball-text-size':`${Math.max(12,settings.value.ballSize*(ballTextLines.value.length>1?.235:.285))}px`}))
 const exitText = computed(() => t(exitStage.value === 1 ? 'quit1' : exitStage.value === 2 ? 'quit2' : 'quit3'))
 const updateStatusText = computed(() => {if(updateState.value.checking)return t('checkingUpdate');if(updateState.value.available)return `${t('updateAvailable')} ${updateState.value.version}`;if(updateState.value.checked&&!updateState.value.errorKey&&!updateState.value.error)return t('latestVersion');return t('updateLead')})
-function persist(){ settings.value.items=editableItems.value; localStorage.setItem('cyrene-compass-settings',JSON.stringify(settings.value)); invoke('save_settings',{value:settings.value}).catch(()=>{}); noteActivity(); applyCompassModeConfig() }
-function applyCompassModeConfig(){ invoke('set_compass_mode',{enabled:!!settings.value.tabCompass,holdMs:Math.round((settings.value.tabCompassHold||1)*1000),hijack:!!settings.value.tabCompass&&!!settings.value.tabCompassHijack}).catch(()=>{}) }
+function persist() {
+  settings.value.items = editableItems.value
+  persistence.publish()
+  persistence.save()
+  noteActivity()
+  applyCompassModeConfig()
+}
+let lastCompassConfig = ''
+function applyCompassModeConfig() {
+  const config = {enabled:!!settings.value.tabCompass,holdMs:Math.round((settings.value.tabCompassHold||1)*1000),hijack:!!settings.value.tabCompass&&!!settings.value.tabCompassHijack}
+  const signature = JSON.stringify(config)
+  if (signature === lastCompassConfig) return
+  lastCompassConfig = signature
+  invoke('set_compass_mode', config).catch(() => { if (lastCompassConfig === signature) lastCompassConfig = '' })
+}
 async function setTheme(v){settings.value.theme=v;if(v==='peach')settings.value.accent=DEFAULT_ACCENT;if(v==='fluent')await refreshSystemAccent();persist()}
 function showToast(v){toast.value=v;setTimeout(()=>toast.value='',2200)}
-async function resizeWindow(next){if(transitioning.value||next===mode.value)return;transitioning.value=true;breadcrumb.value=[];clearTimeout(idleTimer);try{mode.value=next;await nextTick();const surface=shellRef.value?.querySelector('.mode-surface');if(surface)gsap.set(surface,{opacity:0});const scale=next==='ball'?1:settings.value.uiScale/100;const baseSize=next==='compass'?settings.value.compassSize:next==='settings'?1460:Math.max(88,settings.value.ballSize+16);const width=baseSize*scale;const height=(next==='compass'?settings.value.compassSize+70:next==='settings'?760:baseSize)*scale;try{await invoke('set_window_mode',{mode:next,opacity:1,width,height,animate:false})}catch{}const nextSurface=shellRef.value?.querySelector('.mode-surface');if(nextSurface)await gsap.fromTo(nextSurface,{opacity:0,scale:.985},{opacity:1,scale:1,duration:.14,ease:'power2.out'});if(next==='compass')noteActivity()}finally{transitioning.value=false}}
+const ballImageRef = ref(null)
+const failedBallImage = ref(null)
+const folding = ref(false)
+const opening = ref(false)
+const entering = ref(false)
+const originStyle = ref({})
+let ballScreenCenter = null
+let viewGeneration = 0
+function captureBallOrigin() {
+  const rect = shellRef.value?.querySelector('.floating-ball')?.getBoundingClientRect()
+  ballScreenCenter = rect ? { x: window.screenX + rect.left + rect.width / 2, y: window.screenY + rect.top + rect.height / 2 } : null
+}
+function updateFoldOrigin() {
+  const scale = settings.value.uiScale / 100
+  const x = ballScreenCenter ? Math.max(0, Math.min(window.innerWidth, ballScreenCenter.x - window.screenX)) : window.innerWidth / 2
+  const y = ballScreenCenter ? Math.max(0, Math.min(window.innerHeight, ballScreenCenter.y - window.screenY)) : window.innerHeight / 2
+  originStyle.value = { '--origin-x': `${x / scale}px`, '--origin-y': `${y / scale}px`, '--fold-scale': Math.max(.08, Math.min(.5, settings.value.ballSize / Math.max(window.innerWidth, window.innerHeight))) }
+}
+function resetModeMotion() { transitioning.value = false; opening.value = false; folding.value = false }
+const windowModes = createWindowModeSwitch({
+  initial: 'ball',
+  async prepare(previous, next, signal) {
+    resetModeMotion()
+    transitioning.value = true
+    signal.addEventListener('abort', resetModeMotion, { once: true })
+    await dragFinished
+    if (signal.aborted) return
+    if (previous === 'ball' && next === 'compass') {
+      captureBallOrigin()
+      opening.value = !prefersReducedMotion(settings.value.reduceMotion)
+    } else if (previous === 'compass' && next === 'ball' && !prefersReducedMotion(settings.value.reduceMotion)) {
+      entering.value = false
+      updateFoldOrigin()
+      folding.value = true
+      await waitForFold(110, signal)
+    }
+  },
+  resize: applyWindowBounds,
+  present(next, previous) {
+    resetModeMotion()
+    entering.value = next === 'compass' && previous === 'ball' && !prefersReducedMotion(settings.value.reduceMotion)
+    if (entering.value) updateFoldOrigin()
+    mode.value = next
+    if (previous !== next) breadcrumb.value = []
+    noteActivity()
+  },
+  failed(error) { resetModeMotion(); noteActivity(); showToast(String(error)) }
+})
+async function resizeWindow(next){
+  if (next !== windowModes.desired) {
+    cancelGesture()
+    viewGeneration++
+    clearTimeout(idleTimer)
+  }
+  return windowModes.request(next)
+}
+function applyWindowBounds(next) {
+  const scale = next === 'ball' ? 1 : settings.value.uiScale / 100
+  const base = next === 'compass' ? settings.value.compassSize : next === 'settings' ? 1460 : Math.max(88, settings.value.ballSize + 16)
+  const width = base * scale
+  const height = (next === 'compass' ? base + 70 : next === 'settings' ? 760 : base) * scale
+  return invoke('set_window_mode', { mode: next, opacity: 1, width, height, animate:false })
+}
 function openCompass(){return resizeWindow('compass')}
-function openSettings(){resizeWindow('settings')}; function returnToBall(){resizeWindow('ball')}
+function openSettings(){return resizeWindow('settings')}
+function returnToBall(){return resizeWindow('ball')}
+function keyboardActivate(e, action) { if (e.detail === 0) action() }
 function pointerSample(e){if(e.pointerType==='touch')return{clientX:e.clientX,clientY:e.clientY,screenX:e.screenX,screenY:e.screenY};const events=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():null;const latest=events?.length?events[events.length-1]:e;return{clientX:latest.clientX,clientY:latest.clientY,screenX:latest.screenX,screenY:latest.screenY}}
-function thresholdPoint(pointer, sample){return{x:sample.screenX,y:sample.screenY}}
-function makePointer(e,source){const sample=pointerSample(e);return createPointerMoveState({id:e.pointerId,pointerType:e.pointerType,source,start:thresholdPoint({pointerType:e.pointerType},sample),lastScreenX:sample.screenX,lastScreenY:sample.screenY,dragged:false,active:true})}
-async function saveDraggedPosition(source){const win=getCurrentWindow();const pos=await win.outerPosition();if(source!=='ball'){const size=await win.outerSize();const centerX=Math.round(pos.x+size.width/2);const centerY=Math.round(pos.y+size.height/2);await invoke('set_ball_anchor',{x:centerX,y:centerY});const factor=await win.scaleFactor();const ballSize=Math.round(Math.max(88,settings.value.ballSize+16)*factor);settings.value.ballPosition={x:Math.round(centerX-ballSize/2),y:Math.round(centerY-ballSize/2)}}else{settings.value.ballPosition={x:pos.x,y:pos.y}}persist()}
+let gesture = null
+let dragFinished = Promise.resolve()
+let pageAnimation = null
+function startPointer(e, source) {
+  if (gesture || !e.isPrimary || e.button !== 0) return
+  const sample = pointerSample(e)
+  const target = e.currentTarget
+  const pointer = createPointerMoveState({ id: e.pointerId, pointerType: e.pointerType, source, target,
+    start: { x: sample.screenX, y: sample.screenY }, lastScreenX: sample.screenX, lastScreenY: sample.screenY,
+    startClient: { x: sample.clientX, y: sample.clientY }, dragged: false })
+  try { target.setPointerCapture(e.pointerId) } catch { return }
+  gesture = pointer
+  clearTimeout(idleTimer)
+}
+function releaseCapture(pointer) {
+  if (pointer.target.hasPointerCapture?.(pointer.id)) pointer.target.releasePointerCapture(pointer.id)
+}
+async function saveDraggedPosition(source) {
+  const win = getCurrentWindow()
+  const pos = await win.outerPosition()
+  if (source === 'ball') settings.value.ballPosition = { x: pos.x, y: pos.y }
+  else {
+    const [size, factor] = await Promise.all([win.outerSize(), win.scaleFactor()])
+    const x = Math.round(pos.x + size.width / 2), y = Math.round(pos.y + size.height / 2)
+    await invoke('set_ball_anchor', { x, y })
+    ballScreenCenter = null
+    const frame = Math.round(Math.max(88, settings.value.ballSize + 16) * factor)
+    settings.value.ballPosition = { x: Math.round(x - frame / 2), y: Math.round(y - frame / 2) }
+  }
+  persist()
+}
 async function startManualDrag(pointer){const win=getCurrentWindow();const initial=await win.outerPosition();const factor=await win.scaleFactor();const grab={x:pointer.lastScreenX*factor-initial.x,y:pointer.lastScreenY*factor-initial.y};let applied=initial;let moving=false;let pending=null;const applyMove=async sample=>{const target={x:Math.round(sample.screenX*factor-grab.x),y:Math.round(sample.screenY*factor-grab.y)};if(target.x===applied.x&&target.y===applied.y)return;const moved=await invoke('move_window_clamped',target);applied={x:moved.x,y:moved.y}};return{move:async sample=>{pending=sample;if(moving)return;moving=true;try{while(pending){const s=pending;pending=null;await applyMove(s)}}finally{moving=false}},end:()=>saveDraggedPosition(pointer.source)}}
-function enqueuePointerSample(pointer,e){pointer.queue.push(pointerSample(e))}
-async function finishLostMousePointer(pointer,e){pointer.active=false;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);if(pointer.dragged){await pointer.queue.flush();const drag=await pointer.drag;await drag.end()}else pointer.queue.clear()}
-function pointerMove(pointer,e,allowDrag=true){if(!pointer||!pointer.active||pointer.id!==e.pointerId)return pointer;if(pointer.native){if(e.pointerType==='touch')invoke('update_touch_drag',{x:e.clientX,y:e.clientY}).catch(()=>{});return pointer}if(e.pointerType==='mouse'&&(e.buttons&1)===0){finishLostMousePointer(pointer,e).catch(()=>{});return null}const sample=pointerSample(e);if(!pointer.dragged&&allowDrag&&exceedsDragThreshold(pointer.start,thresholdPoint(pointer,sample))){pointer.dragged=true;if(e.pointerType==='touch'){startTouchNativeDrag(pointer,sample);return pointer}pointer.drag=startManualDrag(pointer)}if(pointer.dragged)enqueuePointerSample(pointer,e);return pointer}
-async function finishPointer(pointer,e,cancelled=false){if(!pointer||pointer.id!==e.pointerId)return{clicked:false};const clicked=!pointer.dragged&&!cancelled;if(pointer.dragged){enqueuePointerSample(pointer,e);await pointer.queue.flush();const drag=await pointer.drag;await drag.end()}pointer.active=false;pointer.queue.clear();if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);return{clicked}}
-function onCenterPointerDown(e){if(transitioning.value)return;if(e.pointerType==='mouse'&&e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);centerPointer=makePointer(e,'center')}
-function onCenterPointerMove(e){centerPointer=pointerMove(centerPointer,e,!breadcrumb.value.length)}
-async function animateCompassPage(direction, change){const items=gridRef.value?.querySelectorAll('.compass-item:not(.empty)');if(items?.length)await gsap.to(items,{opacity:0,x:direction*16,duration:.12,stagger:.008,ease:'power2.in'});change();await nextTick();const nextItems=gridRef.value?.querySelectorAll('.compass-item:not(.empty)');if(nextItems?.length)gsap.fromTo(nextItems,{opacity:0,x:-direction*18},{opacity:1,x:0,duration:.24,stagger:.012,ease:'power3.out',clearProps:'opacity,x'})}
-async function onCenterPointerUp(e){if(transitioning.value)return;const pointer=centerPointer;centerPointer=null;if(pointer?.native){if(e.pointerType==='touch')await finishTouchNativeDrag(pointer);return}const result=await finishPointer(pointer,e);if(result.clicked){if(breadcrumb.value.length)await animateCompassPage(-1,()=>breadcrumb.value.pop());else returnToBall()}}
-async function onCenterPointerCancel(e){const pointer=centerPointer;centerPointer=null;if(pointer?.native){if(e.pointerType==='touch')await finishTouchNativeDrag(pointer);return}await finishPointer(pointer,e,true)}
-function onTitlebarPointerDown(e){if(e.target.closest('button,input,select,textarea,a'))return;if(e.pointerType==='mouse'&&e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);titlebarPointer=makePointer(e,'titlebar')}
-function onTitlebarPointerMove(e){titlebarPointer=pointerMove(titlebarPointer,e,true)}
-async function onTitlebarPointerUp(e){const pointer=titlebarPointer;titlebarPointer=null;if(pointer?.native){if(e.pointerType==='touch')await finishTouchNativeDrag(pointer);return}await finishPointer(pointer,e)}
-async function onTitlebarPointerCancel(e){const pointer=titlebarPointer;titlebarPointer=null;if(pointer?.native){if(e.pointerType==='touch')await finishTouchNativeDrag(pointer);return}await finishPointer(pointer,e,true)}
-async function selectItem(item){if(!item.label||transitioning.value)return;if(item.children?.length){await animateCompassPage(1,()=>breadcrumb.value.push(item));noteActivity();return}try{await invoke('execute_action',{target:item.target||'',elevated:!!item.elevated,script:!!item.script});setTimeout(returnToBall,100)}catch(e){showToast(String(e))}}
-function noteActivity(){clearTimeout(idleTimer);idleTimer=undefined;if(mode.value!=='compass'||!settings.value.autoHide)return;idleTimer=setTimeout(()=>{if(mode.value==='compass')returnToBall()},Math.max(3,Math.min(30,settings.value.autoHideSeconds))*1000)}
+async function startContactDrag(pointer) {
+  try {
+    await invoke('begin_touch_drag', pointer.startClient)
+  } catch { return startManualDrag(pointer) }
+  return {
+    move: s => invoke('update_touch_drag', { x: s.clientX, y: s.clientY }),
+    async end() { await invoke('end_touch_drag'); await saveDraggedPosition(pointer.source) }
+  }
+}
+function pointerMove(e, allowDrag = true) {
+  const pointer = gesture
+  if (!pointer || pointer.id !== e.pointerId || pointer.systemDrag) return
+  if (pointer.pointerType === 'mouse' && (e.buttons & 1) === 0) { endPointer(e, true); return }
+  const sample = pointerSample(e)
+  if (!pointer.dragged) {
+    if (!allowDrag || !exceedsDragThreshold(pointer.start, { x: sample.screenX, y: sample.screenY })) return
+    pointer.dragged = true
+    if (pointer.source === 'ball' && pointer.pointerType === 'mouse') {
+      pointer.systemDrag = true
+      releaseCapture(pointer)
+      startSystemBallDrag(pointer, sample)
+      return
+    }
+    attachDrag(pointer)
+  }
+  pointer.queue.push(sample)
+}
+function attachDrag(pointer) {
+  pointer.drag = dragFinished.then(async () => {
+    const controller = pointer.pointerType === 'mouse' ? await startManualDrag(pointer) : await startContactDrag(pointer)
+    return { move: sample => Promise.resolve(controller.move(sample)).catch(() => {}), end: () => controller.end() }
+  }).catch(error => { showToast(String(error)); return { move() {}, end() {} } })
+}
+async function startSystemBallDrag(pointer, sample) {
+  const win = getCurrentWindow()
+  try { await win.startDragging() } catch {
+    if (gesture !== pointer) return
+    pointer.systemDrag = false
+    try { pointer.target.setPointerCapture(pointer.id) } catch { gesture = null; return }
+    attachDrag(pointer)
+    pointer.queue.push(sample)
+    return
+  }
+  if (gesture === pointer) gesture = null
+  if (mode.value !== 'ball' || windowModes.desired !== 'ball') return
+  try {
+    const pos = await win.outerPosition()
+    await invoke('move_window_clamped', { x: pos.x, y: pos.y })
+    await saveDraggedPosition('ball')
+  } catch {}
+  noteActivity()
+}
+function endPointer(e, cancelled = false) {
+  const pointer = gesture
+  if (!pointer || (e && pointer.id !== e.pointerId)) return false
+  if (pointer.systemDrag && e?.type === 'lostpointercapture') return false
+  gesture = null
+  releaseCapture(pointer)
+  if (pointer.dragged && !pointer.systemDrag) {
+    if (e && !cancelled) pointer.queue.push(pointerSample(e))
+    dragFinished = (async () => {
+      try { await pointer.queue.flush(); await (await pointer.drag).end() }
+      catch (error) { showToast(String(error)) }
+      finally { pointer.queue.clear() }
+    })()
+  }
+  noteActivity()
+  return !cancelled && !pointer.dragged
+}
+function onCenterPointerDown(e) { startPointer(e, 'center') }
+function onCenterPointerMove(e) { pointerMove(e, !breadcrumb.value.length) }
+async function animateCompassPage(direction, change) {
+  pageAnimation?.cancel()
+  change()
+  if (prefersReducedMotion(settings.value.reduceMotion)) return
+  const generation = viewGeneration
+  await nextTick()
+  if (mode.value !== 'compass' || generation !== viewGeneration) return
+  pageAnimation = gridRef.value?.animate([{ opacity: .78, transform: `translateX(${direction * 10}px)` }, { opacity: 1, transform: 'none' }], { duration: 115, easing: 'ease-out' })
+}
+function activateCenter() { if (breadcrumb.value.length) animateCompassPage(-1, () => breadcrumb.value.pop()); else returnToBall() }
+function onCenterPointerUp(e) { if (endPointer(e)) activateCenter() }
+function onCenterPointerCancel(e) { endPointer(e, true) }
+function onTitlebarPointerDown(e) {
+  if (e.target.closest('button,input,select,textarea,a')) return
+  e.preventDefault(); startPointer(e, 'titlebar')
+}
+function onTitlebarPointerMove(e) { pointerMove(e) }
+function onTitlebarPointerUp(e) { endPointer(e) }
+function onTitlebarPointerCancel(e) { endPointer(e, true) }
+let launching = false
+async function selectItem(item) {
+  if (!item.label || launching) return
+  if (Array.isArray(item.children)) { await animateCompassPage(1, () => breadcrumb.value.push(item)); noteActivity(); return }
+  const generation = viewGeneration
+  launching = true
+  try {
+    await invoke('execute_action', { target: item.target || '', elevated: !!item.elevated, script: !!item.script })
+    if (viewGeneration === generation && mode.value === 'compass') returnToBall()
+  } catch (e) { showToast(String(e)) } finally { launching = false }
+}
+function noteActivity() {
+  clearTimeout(idleTimer)
+  if (gesture || mode.value !== 'compass' || windowModes.desired !== 'compass' || !settings.value.autoHide) return
+  idleTimer = setTimeout(returnToBall, Math.max(3, Math.min(30, settings.value.autoHideSeconds)) * 1000)
+}
 async function ingestPaths(paths){for(const path of paths){const list=currentEditableItems.value;if(list.length>=8&&!list.some(x=>!x?.label)){showToast(t('menuFull'));break}try{const meta=await invoke('inspect_path',{path});const empty=list.findIndex(x=>!x?.label);const item={id:crypto.randomUUID(),label:meta.label,target:meta.target||meta.path,resolvedTarget:meta.resolved_target,sourcePath:meta.path,kind:meta.kind==='folder'?'folder':'file',systemIcon:meta.icon_data_url,iconMode:'system',icon:'fluent:app-generic-24-regular',elevated:false};if(empty>=0)list[empty]=item;else list.push(item)}catch(e){showToast(`${t('inspectFailed')}: ${e}`)}}persist()}
 async function browsePath(){const paths=await open({multiple:true,directory:false});if(paths)ingestPaths(Array.isArray(paths)?paths:[paths])}
 async function chooseBallImage(){const path=await open({multiple:false,filters:[{name:'Images',extensions:['png','jpg','jpeg','webp']} ]});if(!path)return;try{const source=await invoke('read_visual_data_url',{path});if(dataUrlByteLength(source)>12*1024*1024){showToast(t('imageTooLarge'));return}cropSource.value=source}catch(e){showToast(String(e))}}
 function saveCroppedBallImage(source){settings.value.ballImage=source;settings.value.ballStyle='image';cropSource.value='';persist()}
 function setBallText(e){settings.value.ballText=Array.from(e.target.value).slice(0,4).join('');e.target.value=settings.value.ballText}
 function addAction(menu){const list=currentEditableItems.value;if(list.filter(x=>x?.label).length>=8){showToast(t('menuFull'));return}const item={id:crypto.randomUUID(),label:t(menu?'newMenu':'emptyAction'),icon:'fluent:app-generic-24-regular',iconMode:'iconify',target:'',kind:menu?'submenu':'file',children:menu?[]:undefined,elevated:false};const empty=list.findIndex(x=>!x?.label);if(empty>=0)list[empty]=item;else list.push(item);persist();return item.id}
-function clearItem(i){currentEditableItems.value[i]=null;persist()};function openIconPicker(item){iconPickerItem.value=item;iconSearch.value='';ensureFullIcons()};function chooseIcon(name){iconPickerItem.value.icon=name;iconPickerItem.value.iconMode='iconify';persist();iconPickerItem.value=null};async function chooseCustomItemIcon(){const path=await open({multiple:false,filters:[{name:'Images',extensions:['png','jpg','jpeg','webp','gif','bmp']} ]});if(!path)return;try{iconPickerItem.value.customIcon=await invoke('read_visual_data_url',{path});iconPickerItem.value.iconMode='custom';persist();iconPickerItem.value=null}catch(e){showToast(String(e))}}function restoreSystemIcon(){iconPickerItem.value.iconMode='system';persist();iconPickerItem.value=null}
-function iconAvailable(name){return name&&Object.prototype.hasOwnProperty.call(fluentCore.icons,name)}
-function scanItemsForFullIcons(items){const visit=list=>list?.forEach(item=>{if(!item)return;if((item.iconMode??'iconify')==='iconify'&&!iconAvailable(item.icon))ensureFullIcons();visit(item.children)});visit(items)}
+function clearItem(i){currentEditableItems.value[i]=null;persist()};function openIconPicker(item){iconPickerItem.value=item};function chooseIcon(name){iconPickerItem.value.icon=name;iconPickerItem.value.iconMode='iconify';persist();iconPickerItem.value=null};async function chooseCustomItemIcon(){const path=await open({multiple:false,filters:[{name:'Images',extensions:['png','jpg','jpeg','webp','gif','bmp']} ]});if(!path)return;try{iconPickerItem.value.customIcon=await invoke('read_visual_data_url',{path});iconPickerItem.value.iconMode='custom';persist();iconPickerItem.value=null}catch(e){showToast(String(e))}}function restoreSystemIcon(){iconPickerItem.value.iconMode='system';persist();iconPickerItem.value=null}
 function resetReorder(){const state=reorder.value;reorder.value=null;hoverIndex.value=-1;draggingId.value=null;clearTimeout(state?.timer);if(state?.active){const tileEl=state.rowEl;if(tileEl){tileEl.style.transform='';tileEl.style.zIndex='';tileEl.style.transition='';tileEl.classList.remove('dragging');if(tileEl.hasPointerCapture?.(state.pointerId))tileEl.releasePointerCapture(state.pointerId)}removeReorderScrollGuard()}}
 function preventReorderScroll(e){if(reorder.value?.active)e.preventDefault()}
 function addReorderScrollGuard(){document.addEventListener('touchmove',preventReorderScroll,{passive:false,capture:true})}
@@ -214,31 +437,115 @@ const selectedItem = computed(() => {const id=selectedId.value;if(!id)return nul
   const canBrowseTarget = computed(() => {const item=selectedItem.value;return !!item&&!item.children&&['file','folder'].includes(editorKindOf(item))})
   async function browseTarget(){const item=selectedItem.value;if(!item)return;const kind=editorKindOf(item);const path=await open({multiple:false,directory:kind==='folder'});if(path){item.target=path;persist()}}
 function editorKindOf(item){return item.children ? 'submenu' : (item.kind || 'file')}
-function setItemKind(e,item){const kind=e.target.value;if(kind==='submenu'){item.kind='submenu';item.children=item.children||[];item.target=''}else{item.kind=kind;delete item.children;delete item.script}persist()}
+function setItemKind(kind,item){if(kind==='submenu'){item.kind='submenu';item.children=item.children||[];item.target=''}else{item.kind=kind;delete item.children;delete item.script}persist()}
 function onTileClick(item){if(suppressNextClick.value){suppressNextClick.value=false;return}if(item.children){editBreadcrumb.value.push(item);selectedId.value=item.id;return}selectedId.value=selectedId.value===item.id?null:item.id}
 function enterSubmenu(){const item=selectedItem.value;if(!item||editBreadcrumb.value.at(-1)===item)return;editBreadcrumb.value.push(item)}
 function removeSelected(){const item=selectedItem.value;if(!item)return;if(editBreadcrumb.value.at(-1)===item)goEditLevel(editBreadcrumb.value.length-2);const index=currentEditableItems.value.findIndex(x=>x&&x.id===item.id);if(index>=0)clearItem(index);selectedId.value=null}
-function onEditorCenter(){if(editBreadcrumb.value.length)goEditLevel(-1);else returnToBall()}
+function onEditorCenter(){if(editBreadcrumb.value.length)goEditLevel(editBreadcrumb.value.length-2);else returnToBall()}
 function addEditorAction(menu){const id=addAction(menu);if(id)selectedId.value=id}
 function addAtSlot(index,menu=false){const list=currentEditableItems.value;if(list.filter(x=>x?.label).length>=8){showToast(t('menuFull'));return}const item={id:crypto.randomUUID(),label:t(menu?'newMenu':'emptyAction'),icon:'fluent:app-generic-24-regular',iconMode:'iconify',target:'',kind:menu?'submenu':'file',children:menu?[]:undefined,elevated:false};for(let k=list.length;k<=index;k++)list[k]=null;list[index]=item;persist();selectedId.value=item.id}
 async function toggleStartup(modeName){persist();try{await invoke('configure_startup',{enabled:modeName==='scheduled'?settings.value.autoStart:settings.value.registryStart,mode:modeName});showToast(t('startupUpdated'))}catch(e){showToast(String(e))}}
 function beginExit(){exitStage.value=1};function exitSecondary(){if(exitStage.value===1){exitStage.value=0}else if(exitStage.value===2){exitStage.value=3}else{invoke('quit_app').catch(()=>window.close())}}function exitPrimary(){if(exitStage.value===1){exitStage.value=2}else{exitStage.value=0}}
-function onBallDown(e){if(transitioning.value)return;if(e.pointerType==='mouse'&&e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);ballPointer=makePointer(e,'ball');ballPointer.startedAt=performance.now();ballPointer.native=false}
-function onBallMove(e){const pointer=ballPointer;if(!pointer||pointer.id!==e.pointerId)return;if(pointer.native){if(e.pointerType==='touch')invoke('update_touch_drag',{x:e.clientX,y:e.clientY}).catch(()=>{});return}if(e.pointerType==='mouse'&&(e.buttons&1)===0){ballPointer=null;finishLostMousePointer(pointer,e).catch(()=>{});return}const sample=pointerSample(e);if(!pointer.dragged&&exceedsDragThreshold(pointer.start,thresholdPoint(pointer,sample))){pointer.dragged=true;if(e.pointerType==='mouse')startBallNativeDrag(pointer,e).catch(()=>{});else startTouchNativeDrag(pointer,sample);return}ballPointer=pointerMove(pointer,e,true)}
-async function startTouchNativeDrag(pointer,sample){pointer.native=true;try{await invoke('begin_touch_drag',{x:sample.clientX,y:sample.clientY})}catch{pointer.native=false;pointer.drag=startManualDrag(pointer);pointer.queue.push(sample)}}
-async function finishTouchNativeDrag(pointer){try{await invoke('end_touch_drag')}catch{}await saveDraggedPosition(pointer.source)}
-async function startBallNativeDrag(pointer,e){const target=e.currentTarget;const win=getCurrentWindow();pointer.native=true;try{if(target.hasPointerCapture?.(pointer.id))target.releasePointerCapture(pointer.id);await win.startDragging()}catch{pointer.native=false;try{target.setPointerCapture?.(pointer.id)}catch{}pointer.drag=startManualDrag(pointer);pointer.queue.push(pointerSample(e));return}if(ballPointer===pointer)ballPointer=null;try{const pos=await win.outerPosition();await invoke('move_window_clamped',{x:pos.x,y:pos.y})}catch{}await saveDraggedPosition('ball')}
-async function onBallUp(e){if(transitioning.value)return;const pointer=ballPointer;if(!pointer||pointer.id!==e.pointerId)return;if(pointer.native){if(ballPointer===pointer)ballPointer=null;if(e.pointerType==='touch')await finishTouchNativeDrag(pointer);else if(e.currentTarget.hasPointerCapture?.(pointer.id))e.currentTarget.releasePointerCapture(pointer.id);return}ballPointer=null;const elapsed=performance.now()-pointer.startedAt;const result=await finishPointer(pointer,e);if(result.clicked&&elapsed<650)openCompass()}
-async function onBallCancel(e){const pointer=ballPointer;if(!pointer||pointer.id!==e.pointerId)return;if(pointer.native){if(ballPointer===pointer)ballPointer=null;if(e.pointerType==='touch')await finishTouchNativeDrag(pointer);return}ballPointer=null;await finishPointer(pointer,e,true)}
+function onBallDown(e) { startPointer(e, 'ball') }
+function onBallMove(e) { pointerMove(e) }
+function onBallUp(e) { if (endPointer(e)) openCompass() }
+function onBallCancel(e) { endPointer(e, true) }
 function goEditLevel(level){editBreadcrumb.value=level<0?[]:editBreadcrumb.value.slice(0,level+1);const menu=editBreadcrumb.value.at(-1);selectedId.value=menu?menu.id:null}
-function onPageEnter(el,done){gsap.fromTo(el,{opacity:0,x:18},{opacity:1,x:0,duration:.28,ease:'power3.out',onComplete:done})}
-function onPageLeave(el,done){gsap.to(el,{opacity:0,x:-12,duration:.16,ease:'power2.in',onComplete:done})}
+function selectSection(id) {
+  if (id === section.value) return
+  section.value = id
+  if (settingsContentRef.value) settingsContentRef.value.scrollTop = 0
+}
 async function refreshSystemAccent(){try{systemAccent.value=await invoke('system_accent')}catch{systemAccent.value='#0078d4'}}
 async function openExternal(url){try{await invoke('open_external',{url})}catch(e){showToast(String(e))}}
 async function applyUiScale(){settings.value.uiScale=uiScaleDraft.value;persist();if(mode.value==='settings'){const scale=settings.value.uiScale/100;try{await invoke('set_window_mode',{mode:'settings',opacity:1,width:1460*scale,height:760*scale,animate:false})}catch{}}}
-function preventGlobalShortcuts(e){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a')e.preventDefault()}
+function preventGlobalShortcuts(e){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&!e.target?.isContentEditable&&!e.target?.closest?.('input, textarea'))e.preventDefault()}
 function preventDrag(e){e.preventDefault()}
 function preventContextMenu(e){e.preventDefault()}
-onMounted(async()=>{document.addEventListener('keydown',preventGlobalShortcuts,true);document.addEventListener('dragstart',preventDrag,true);document.addEventListener('contextmenu',preventContextMenu,true);try{cleanups.push(await getCurrentWindow().onDragDropEvent(e=>{const accepts=mode.value==='settings'&&section.value==='actions';dragActive.value=accepts&&(e.payload.type==='enter'||e.payload.type==='over');if(e.payload.type==='drop'&&accepts)ingestPaths(e.payload.paths);if(e.payload.type==='drop'||e.payload.type==='leave')dragActive.value=false}));cleanups.push(await listen('compass-show-requested',e=>{if(mode.value!=='settings')openCompass();const itemId=e?.payload?.itemId;if(itemId){const item=editableItems.value.find(x=>x&&x.id===itemId);if(item)breadcrumb.value=[item]}}));cleanups.push(await listen('compass-settings-requested',openSettings))}catch{}try{await loadPersistedSettings()}catch{}refreshSystemAccent().catch(()=>{systemAccent.value='#0078d4'});applyCompassModeConfig();checkForUpdates(true);try{const frame=Math.max(88,settings.value.ballSize+16);await invoke('set_window_mode',{mode:'ball',opacity:1,width:frame,height:frame,animate:false})}catch{}try{if(settings.value.ballPosition){const restored=await invoke('restore_ball_position',positionForRestore(settings.value.ballPosition));if(restored?.reset){settings.value.ballPosition={x:restored.x,y:restored.y};persist()}}}catch{}try{await invoke('main_window_ready')}catch{}})
-onBeforeUnmount(()=>{clearTimeout(idleTimer);document.removeEventListener('keydown',preventGlobalShortcuts,true);document.removeEventListener('dragstart',preventDrag,true);document.removeEventListener('contextmenu',preventContextMenu,true);cleanups.forEach(fn=>fn())})
+let startupComplete = false
+let waitingIntent = null
+let intentNumber = 0
+let disposed = false
+async function handleIntent(kind, itemId) {
+  if (!startupComplete) { waitingIntent = { kind, itemId }; return }
+  const number = ++intentNumber
+  if (kind === 'settings') { await openSettings(); return }
+  if (!itemId && mode.value === 'settings' && windowModes.desired === 'settings') return
+  await openCompass()
+  if (number !== intentNumber || mode.value !== 'compass' || !itemId) return
+  const item = editableItems.value.find(x => x?.id === itemId)
+  if (item?.children) breadcrumb.value = [item]
+}
+async function keepListener(promise) {
+  try { const unlisten = await promise; if (disposed) unlisten(); else cleanups.push(unlisten) } catch {}
+}
+async function prepareBallAssets() {
+  await nextTick()
+  const image = ballImageRef.value
+  if (image) {
+    try { await image.decode() } catch { failedBallImage.value = settings.value.ballImage }
+  } else if (settings.value.ballStyle === 'text' && document.fonts) {
+    const label = shellRef.value?.querySelector('.ball-text')
+    if (label) {
+      const style = getComputedStyle(label)
+      await document.fonts.load(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`, label.textContent).catch(() => {})
+    }
+  }
+  await nextTick()
+}
+function lostPointer(e) {
+  if (gesture?.target === e.target) endPointer(e, true)
+}
+function cancelGesture() { endPointer(null, true) }
+onMounted(async () => {
+  document.addEventListener('keydown', preventGlobalShortcuts, true)
+  document.addEventListener('dragstart', preventDrag, true)
+  document.addEventListener('contextmenu', preventContextMenu, true)
+  document.addEventListener('lostpointercapture', lostPointer, true)
+  window.addEventListener('blur', cancelGesture)
+  const listeners = Promise.all([
+    keepListener(listen('compass-show-requested', e => handleIntent('compass', e.payload?.itemId))),
+    keepListener(listen('compass-settings-requested', () => handleIntent('settings')))
+  ])
+  try {
+    await loadPersistedSettings()
+  } catch {}
+  const assets = prepareBallAssets()
+  try {
+    await applyWindowBounds('ball')
+    if (settings.value.ballPosition) {
+      const restored = await invoke('restore_ball_position', positionForRestore(settings.value.ballPosition))
+      if (restored?.reset) { settings.value.ballPosition = { x: restored.x, y: restored.y }; persist() }
+    }
+  } catch {}
+  await Promise.allSettled([assets, listeners])
+  if (disposed) return
+  startupComplete = true
+  if (waitingIntent) { const { kind, itemId } = waitingIntent; waitingIntent = null; handleIntent(kind, itemId) }
+  // Hidden WebView2 windows need not produce animation frames. DOM, image, font
+  // and native bounds are ready here without waiting for a hidden-window rAF.
+  try { await invoke('main_window_ready') } catch {}
+  ensureActionIcons(editableItems.value).catch(() => {})
+  if (settings.value.theme === 'fluent') refreshSystemAccent().then(persistence.publish)
+  applyCompassModeConfig()
+  checkForUpdates(true)
+  keepListener(getCurrentWindow().onDragDropEvent(e => {
+    const accepts = mode.value === 'settings' && section.value === 'actions'
+    dragActive.value = accepts && (e.payload.type === 'enter' || e.payload.type === 'over')
+    if (e.payload.type === 'drop' && accepts) ingestPaths(e.payload.paths)
+    if (e.payload.type === 'drop' || e.payload.type === 'leave') dragActive.value = false
+  }))
+})
+onBeforeUnmount(() => {
+  disposed = true
+  cancelGesture()
+  pageAnimation?.cancel()
+  clearTimeout(idleTimer)
+  document.removeEventListener('keydown', preventGlobalShortcuts, true)
+  document.removeEventListener('dragstart', preventDrag, true)
+  document.removeEventListener('contextmenu', preventContextMenu, true)
+  document.removeEventListener('lostpointercapture', lostPointer, true)
+  window.removeEventListener('blur', cancelGesture)
+  cleanups.forEach(fn => fn())
+})
 </script>

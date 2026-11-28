@@ -23,15 +23,14 @@ const HIDE_DELAY: Duration = Duration::from_millis(170);
 const BASE_DEAD_ZONE: f64 = 42.0;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-static ENABLED: AtomicBool = AtomicBool::new(true);
+static CONTROLLER: OnceLock<thread::Thread> = OnceLock::new();
+static ENABLED: AtomicBool = AtomicBool::new(false);
 static HOLD_MS: AtomicU64 = AtomicU64::new(1000);
 /// 劫持 Tab：按下时吞掉不转发，松开时补发一次完整按键。
 static HIJACK: AtomicBool = AtomicBool::new(false);
 static TAB_DOWN: Mutex<Option<Instant>> = Mutex::new(None);
-/// Tab 当前是否按住（由钩子根据真实按键事件维护，不依赖 GetAsyncKeyState——
-/// 被吞掉的按键在部分输入链/驱动下会导致 GetAsyncKeyState 误报“未按住”）。
-static TAB_HELD: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static RELEASE_PENDING: AtomicBool = AtomicBool::new(false);
 static CLOSING_AT: Mutex<Option<Instant>> = Mutex::new(None);
 /// 最近一次激活的时间（用于“激活后窗口不可见”的自愈判断，避免竞态误复位）。
 static ACTIVATED_AT: Mutex<Option<Instant>> = Mutex::new(None);
@@ -71,6 +70,11 @@ pub fn set_config(enabled: bool, hold_ms: u64, hijack: bool) {
     ENABLED.store(enabled, Ordering::Relaxed);
     HOLD_MS.store(hold_ms.clamp(300, 3000), Ordering::Relaxed);
     HIJACK.store(hijack, Ordering::Relaxed);
+    wake_controller();
+}
+
+fn wake_controller() {
+    if let Some(thread) = CONTROLLER.get() { thread.unpark(); }
 }
 
 pub fn init(app: AppHandle) {
@@ -127,46 +131,46 @@ fn handle_tab_hook(code: i32, wparam: usize, lparam: isize) -> bool {
         return false;
     }
     let is_up = kbd.flags & LLKHF_UP != 0;
-    if ACTIVE.load(Ordering::Relaxed) {
+    let injected = kbd.flags & LLKHF_INJECTED != 0;
+    if injected { return false; }
+    let mut press = TAB_DOWN.lock().unwrap_or_else(|p| p.into_inner());
+    if ACTIVE.load(Ordering::Acquire) && !RELEASE_PENDING.load(Ordering::Acquire) {
         // 罗盘展开期间吞掉 Tab 的重复按下与松开，避免下方应用焦点循环
         if is_up {
-            TAB_HELD.store(false, Ordering::Relaxed);
-            finalize_release();
+            RELEASE_PENDING.store(true, Ordering::Release);
+            wake_controller();
         }
         return true;
     }
-    let injected = kbd.flags & LLKHF_INJECTED != 0;
+    if !ENABLED.load(Ordering::Relaxed) { return false; }
     // 劫持模式：按下吞掉不转发，松开时补发一次完整按键（Alt/Win 组合放行）
     if should_hijack(HIJACK.load(Ordering::Relaxed), injected, system_tab_blocked()) {
         if !is_up {
-            TAB_HELD.store(true, Ordering::Relaxed);
-            let mut guard = TAB_DOWN.lock().unwrap_or_else(|poison| poison.into_inner());
-            if guard.is_none() {
-                *guard = Some(Instant::now());
+            if press.is_none() {
+                *press = Some(Instant::now());
+                wake_controller();
             }
             return true;
         }
-        TAB_HELD.store(false, Ordering::Relaxed);
         // 仅当本次按下确实被吞掉（TAB_DOWN 有记录）才补发，
         // 防止残留 keyup 或状态竞态导致的多余 Tab
-        let hijacked = TAB_DOWN.lock().unwrap_or_else(|poison| poison.into_inner()).take().is_some();
+        let hijacked = press.take().is_some();
+        drop(press);
+        wake_controller();
         if hijacked {
             relay_tab_press();
         }
         return true;
     }
     let _ = wparam;
-    if !injected {
-        if !is_up {
-            TAB_HELD.store(true, Ordering::Relaxed);
-            let mut guard = TAB_DOWN.lock().unwrap_or_else(|poison| poison.into_inner());
-            if guard.is_none() {
-                *guard = Some(Instant::now());
-            }
-        } else {
-            TAB_HELD.store(false, Ordering::Relaxed);
-            *TAB_DOWN.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
+    if !is_up {
+        if press.is_none() {
+            *press = Some(Instant::now());
+            wake_controller();
         }
+    } else {
+        *press = None;
+        wake_controller();
     }
     false
 }
@@ -198,16 +202,36 @@ fn relay_tab_press() {
 #[cfg(target_os = "windows")]
 fn spawn_controller() {
     let Some(app) = APP.get().cloned() else { return };
-    thread::spawn(move || loop {
-        controller_tick(&app);
-        thread::sleep(POLL_INTERVAL);
+    thread::spawn(move || {
+        let _ = CONTROLLER.set(thread::current());
+        loop {
+            controller_tick(&app);
+            let closing_at = *CLOSING_AT.lock().unwrap_or_else(|p| p.into_inner());
+            let started = *TAB_DOWN.lock().unwrap_or_else(|p| p.into_inner());
+            let wait = controller_wait(Instant::now(), ACTIVE.load(Ordering::Acquire), closing_at,
+                started.filter(|_| ENABLED.load(Ordering::Relaxed)), Duration::from_millis(HOLD_MS.load(Ordering::Relaxed)));
+            match wait { Some(delay) => thread::park_timeout(delay), None => thread::park() }
+        }
     });
+}
+
+fn controller_wait(now: Instant, active: bool, closing: Option<Instant>, started: Option<Instant>, hold: Duration) -> Option<Duration> {
+    let tracking = active.then_some(POLL_INTERVAL);
+    let hide = closing.map(|at| at.saturating_duration_since(now));
+    // Retry a failed native activation at most once per sample.
+    let open = started.map(|at| (at + hold).saturating_duration_since(now)).map(|remaining| {
+        if remaining.is_zero() { POLL_INTERVAL } else { remaining }
+    });
+    [tracking, hide, open].into_iter().flatten().min()
 }
 
 #[cfg(target_os = "windows")]
 fn controller_tick(app: &AppHandle) {
-    if !ENABLED.load(Ordering::Relaxed) {
-        return;
+    let enabled = ENABLED.load(Ordering::Relaxed);
+    // This thread owns open, release, and hide delivery. Key-up can arrive while
+    // activate is placing the native window; it must never overtake the open event.
+    if ACTIVE.load(Ordering::Acquire) && (RELEASE_PENDING.load(Ordering::Acquire) || !enabled) {
+        finalize_release(enabled);
     }
     // 松开后的延迟隐藏（给前端留出收尾动画时间）
     let closing_due = CLOSING_AT
@@ -221,23 +245,15 @@ fn controller_tick(app: &AppHandle) {
         }
         return;
     }
-    if !ACTIVE.load(Ordering::Relaxed) {
-        let started = *TAB_DOWN.lock().unwrap_or_else(|poison| poison.into_inner());
-        if let Some(started) = started {
-            if TAB_HELD.load(Ordering::Relaxed) {
-                if started.elapsed() >= Duration::from_millis(HOLD_MS.load(Ordering::Relaxed)) {
-                    activate(app);
-                }
-            } else {
-                // 钩子可能漏掉 keyup（如 Alt+Tab 被系统接管），此处自愈
-                *TAB_DOWN.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
-            }
-        }
+    if !enabled {
+        *TAB_DOWN.lock().unwrap_or_else(|p| p.into_inner()) = None;
         return;
     }
-    // 自愈：展开期间若 Tab 已被松开（钩子状态），主动结束
-    if !TAB_HELD.load(Ordering::Relaxed) {
-        finalize_release();
+    if !ACTIVE.load(Ordering::Relaxed) {
+        let started = *TAB_DOWN.lock().unwrap_or_else(|poison| poison.into_inner());
+        if started.is_some_and(|at| at.elapsed() >= Duration::from_millis(HOLD_MS.load(Ordering::Relaxed))) {
+            activate(app);
+        }
         return;
     }
     // 自愈：ACTIVE 已置位但 overlay 窗口并不可见（activate 中途失败等）。
@@ -246,15 +262,9 @@ fn controller_tick(app: &AppHandle) {
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
         .map_or(Duration::ZERO, |at| at.elapsed());
-    let overlay_visible = app
-        .get_webview_window(OVERLAY_LABEL)
-        .and_then(|window| window.is_visible().ok())
-        .unwrap_or(false);
-    if !overlay_visible && activated_for > Duration::from_millis(500) {
-        ACTIVE.store(false, Ordering::Relaxed);
-        CURRENT_DIR.store(-1, Ordering::Relaxed);
-        *ACTIVATED_AT.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
-        *TAB_DOWN.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
+    if activated_for > Duration::from_millis(500) && !app.get_webview_window(OVERLAY_LABEL)
+        .is_some_and(|window| window.is_visible().unwrap_or(false)) {
+        finalize_release(false);
         return;
     }
     track_cursor(app);
@@ -272,7 +282,13 @@ fn activate(app: &AppHandle) {
     let center_x = (left + right) / 2;
     let center_y = (top + bottom) / 2;
     // 先置状态，再操作窗口：若期间用户已松开，keyup 也会走正常的结束流程
-    ACTIVE.store(true, Ordering::Relaxed);
+    // Claim the current key press before doing window work. A later key-up sets
+    // RELEASE_PENDING and is delivered only after this activation completes.
+    let mut press = TAB_DOWN.lock().unwrap_or_else(|p| p.into_inner());
+    if !ENABLED.load(Ordering::Relaxed) || !press.is_some_and(|at| at.elapsed() >= Duration::from_millis(HOLD_MS.load(Ordering::Relaxed))) { return; }
+    *press = None;
+    ACTIVE.store(true, Ordering::Release);
+    drop(press);
     CURRENT_DIR.store(-1, Ordering::Relaxed);
     *ACTIVATED_AT.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(Instant::now());
     *ORIGIN.lock().unwrap_or_else(|poison| poison.into_inner()) = (center_x, center_y);
@@ -301,13 +317,15 @@ fn track_cursor(app: &AppHandle) {
     }
 }
 
-fn finalize_release() {
-    let dir = CURRENT_DIR.load(Ordering::Relaxed);
-    ACTIVE.store(false, Ordering::Relaxed);
+fn finalize_release(launch: bool) {
+    let dir = if launch { CURRENT_DIR.load(Ordering::Relaxed) } else { -1 };
+    {
+        let _press = TAB_DOWN.lock().unwrap_or_else(|p| p.into_inner());
+        ACTIVE.store(false, Ordering::Release);
+        RELEASE_PENDING.store(false, Ordering::Release);
+    }
     CURRENT_DIR.store(-1, Ordering::Relaxed);
-    TAB_HELD.store(false, Ordering::Relaxed);
     *ACTIVATED_AT.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
-    *TAB_DOWN.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
     *CLOSING_AT.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(Instant::now() + HIDE_DELAY);
     if let Some(app) = APP.get() {
         let _ = app.emit("compass-mode-release", dir);
@@ -333,6 +351,18 @@ mod tests {
     use super::*;
 
     const DEAD: f64 = 42.0;
+
+    #[test]
+    fn controller_parks_until_an_input_or_a_deadline() {
+        let now = Instant::now();
+        let hold = Duration::from_millis(400);
+        let due = Duration::from_millis(70);
+        assert_eq!(controller_wait(now, false, None, None, hold), None);
+        assert_eq!(controller_wait(now, false, None, Some(now), hold), Some(hold));
+        assert_eq!(controller_wait(now, false, Some(now + due), Some(now), hold), Some(due));
+        assert_eq!(controller_wait(now, true, None, None, hold), Some(POLL_INTERVAL));
+        assert_eq!(controller_wait(now, true, Some(now), None, hold), Some(Duration::ZERO));
+    }
 
     #[test]
     fn dead_zone_returns_none() {

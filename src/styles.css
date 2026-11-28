@@ -6,12 +6,15 @@
 img, svg { -webkit-user-drag: none; }
 body { margin: 0; overflow: hidden; background: transparent; overscroll-behavior: none; }
 html, body, #app, .app-shell { overscroll-behavior: none; }
+html:root, html body, #app { background: transparent; }
 button, input, select { font: inherit; }
 button, input, select { -webkit-app-region: no-drag; }
 button { border: 0; cursor: pointer; color: inherit; } button:disabled { cursor: default; opacity: .55; }
 .app-shell { background: color-mix(in srgb, var(--bg-card-solid) calc(var(--panel-alpha, 1) * 100%), transparent); color: var(--text-primary); transform: scale(var(--ui-scale)); transform-origin: top left; width: calc(100% / var(--ui-scale)); height: calc(100vh / var(--ui-scale)); min-width: calc(100% / var(--ui-scale)); border: 0; border-radius: 12px; overflow: hidden; backdrop-filter: blur(16px); box-shadow: none; font-family: var(--font-ui); --bg-card: var(--widget-card, var(--bg-card-solid)); --border-default: var(--widget-border, var(--border-subtle)); --radius-lg: 8px; --shadow-4: 0 8px 20px rgba(0,0,0,.08); }
 html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }
-.transitioning .mode-surface { pointer-events: none; }
+.ball-wrap.ball-awakening .floating-ball { transform: scale(.94); transition-duration: 70ms; }
+.ball-at-origin { position: absolute !important; left: var(--origin-x, 50%); top: var(--origin-y, 50%); width: max-content; height: auto !important; min-height: 0 !important; transform: translate(-50%, -50%) scale(calc(1 / var(--ui-scale))); }
+.floating-ball.image-error { background: var(--accent) !important; }
 .ball-mode.app-shell { background: transparent; border: 0; box-shadow: none; backdrop-filter: none; }
 .ball-wrap { min-height: 100%; height: 100%; display: grid; place-items: center; position: relative; background: transparent; border: 0; }
 .floating-ball { border-radius: var(--ball-radius, 50%); display: grid; place-items: center; background: var(--accent); color: #fff; box-shadow: none; transition: transform .16s ease; padding: 0; touch-action: none; overflow: hidden; }
@@ -21,7 +24,16 @@ html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }
 .ball-text { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: var(--ball-text-size); font-weight: 700; line-height: 1.06; color: #fff; white-space: nowrap; }
 .floating-ball.image-ball { border-radius: var(--ball-radius, 0%); }
 .floating-ball.image-ball img { width: 100%; height: 100%; object-fit: cover; }
-.compass-mode { background: color-mix(in srgb, var(--bg-card-solid) calc(var(--panel-alpha, 1) * 100%), transparent); }
+.compass-mode.app-shell { --compass-panel: color-mix(in srgb, var(--bg-card-solid) calc(var(--panel-alpha, 1) * 100%), transparent); background: var(--compass-panel); backdrop-filter: none; }
+.compass-mode.translucent-panel:not(.compass-motion) { backdrop-filter: blur(16px); }
+.compass-mode.compass-motion { background: transparent; }
+.compass-motion .compass-view { background: var(--compass-panel); }
+.compass-view { position: relative; overflow: hidden; border-radius: inherit; transform-origin: var(--origin-x, 50%) var(--origin-y, 50%); }
+.compass-unfold { animation: compass-unfold 170ms cubic-bezier(.18,.8,.23,1); }
+.compass-fold { pointer-events: none; animation: compass-fold 110ms cubic-bezier(.42,0,.8,.4) forwards; }
+@keyframes compass-unfold { from { transform: scale(var(--fold-scale, .16)); opacity: .76; } to { transform: none; opacity: 1; } }
+@keyframes compass-fold { from { transform: none; opacity: 1; } to { transform: scale(var(--fold-scale, .16)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .compass-view, .ball-awakening .floating-ball { animation: none; transition: none; } }
 .compass-view, .settings-view { height: 100%; min-height: 100%; }
 .compass-titlebar, .titlebar { height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: rgba(255,255,255,.16); border-bottom: 1px solid var(--border-subtle); user-select: none; touch-action: none; cursor: default; }
 .brand { display: flex; align-items: center; gap: 9px; color: var(--text-primary); }
@@ -38,10 +50,12 @@ html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }
 .custom-item-icon { border-radius: 0; }
 .item-label { font-size: var(--item-font-size); max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item-chevron { position: absolute; right: 8px; top: 7px; color: var(--accent); }
-.compass-center { grid-column: 2; grid-row: 2; min-width: var(--item-min); min-height: var(--item-min); border-radius: 8px; background: var(--accent); color: var(--text-on-accent, #fff); font-size: 31px; box-shadow: none; z-index: 2; touch-action: none; }
+.compass-center { grid-column: 2; grid-row: 2; min-width: var(--item-min); min-height: var(--item-min); border-radius: 8px; background: var(--accent); color: #fff; font-size: 31px; box-shadow: none; z-index: 2; touch-action: none; }
 .compass-center svg { width: 38px; height: 38px; }
-.version-badge { position: absolute; right: 12px; bottom: 10px; font-size: 10px; color: var(--text-muted); background: var(--accent-50); border: 1px solid var(--border-subtle); border-radius: 999px; padding: 3px 8px; }
-.settings-mode { min-height: 100%; }
+.version-badge { position: absolute; right: 12px; bottom: 10px; font-size: 10px; color: var(--compass-muted); background: var(--accent-50); border: 1px solid var(--border-subtle); border-radius: 999px; padding: 3px 8px; }
+.settings-mode.app-shell { min-height: 100%; backdrop-filter: none; }
+.app-shell.light { color-scheme: light; }
+.app-shell.dark { color-scheme: dark; }
 .settings-layout { display: flex; height: calc(100% - 48px); }
 .dock { width: 188px; padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; background: rgba(255,255,255,.14); border-right: 1px solid var(--border-subtle); }
 .dock-item { display: flex; align-items: center; gap: 11px; text-align: left; padding: 11px 13px; border-radius: 9px; background: transparent; color: var(--text-secondary); }
@@ -52,7 +66,7 @@ html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }
 .settings-content { flex: 1; min-width: 0; overflow: auto; padding: 30px 38px; max-width: none; overscroll-behavior: none; }
 .settings-content::-webkit-scrollbar { width: 8px; } .settings-content::-webkit-scrollbar-thumb { background: var(--border-subtle); border-radius: 999px; } .settings-content::-webkit-scrollbar-track { background: transparent; }
 h1 { margin: 0; font-size: 28px; } .lead { color: var(--text-secondary); margin: 8px 0 24px; }
-.setting-card { border: 1px solid var(--border-subtle); background: var(--bg-card); border-radius: 8px; padding: 20px; margin-bottom: 16px; backdrop-filter: blur(10px) saturate(112%); }
+.setting-card { border: 1px solid var(--border-subtle); background: var(--bg-card); border-radius: 8px; padding: 20px; margin-bottom: 16px; }
 .setting-card h2 { margin: 0 0 16px; font-size: 16px; }
 .segmented { display: flex; gap: 6px; margin-bottom: 18px; } .segmented button { padding: 8px 15px; border-radius: 7px; background: var(--bg-hover); color: var(--text-secondary); } .segmented button.active { background: var(--accent); color: #fff; }
 .field { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 10px 0; color: var(--text-secondary); font-size: 13px; } .field select { min-width: 176px; padding: 7px 9px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-card-solid); color: var(--text-primary); } .color-field input[type='color'] { width: 42px; height: 28px; border: 0; background: transparent; } .color-field code { color: var(--accent); }
@@ -119,25 +133,53 @@ h1 { margin: 0; font-size: 28px; } .lead { color: var(--text-secondary); margin:
 .cropper-zoom input { flex: 1; }
 .icon-grid .custom-icon-choice { display: flex; flex-direction: column; gap: 2px; color: var(--accent); }
 .custom-icon-choice span { font-size: 9px; }
+.icon-picker .search, .icon-picker .modal-actions { flex: 0 0 auto; }
+.icon-picker .icon-grid { min-height: 0; }
+.icon-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-secondary); font-size: 13px; }
+.icon-pager .secondary-btn { min-height: 32px; padding: 5px 10px; }
+.picker-status { margin: 0; color: var(--text-secondary); font-size: 13px; }
+.contributor-card strong { color: var(--text-primary); }
+.settings-mode .inline-link, .settings-mode .dock-item.active { color: var(--text-link); }
+.settings-mode .primary-btn, .settings-mode .segmented button.active { color: var(--text-on-accent); }
+.settings-mode input, .settings-mode textarea, .settings-mode [contenteditable="true"] { user-select: text; -webkit-user-select: text; }
+.app-shell.reduce-motion *, .app-shell.reduce-motion *::before, .app-shell.reduce-motion *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+@media (prefers-reduced-motion: reduce) { .app-shell *, .app-shell *::before, .app-shell *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 @media (max-width: 700px) { .dock { width: 58px; padding: 10px 6px; } .dock-item { justify-content: center; padding: 11px 7px; } .dock-item label { display: none; } .settings-content { padding: 22px 16px; } .editor-layout { flex-direction: column; } .editor-side { flex: 1 1 auto; max-width: none; position: static; } .update-heading { align-items: flex-start; flex-direction: column; } .about-details > div { grid-template-columns: 1fr; gap: 3px; padding: 5px 0; } .contributors-grid { grid-template-columns: 1fr; } }
 
 /* ===== 桌面罗盘模式（长按 Tab 全屏 overlay） ===== */
 .tab-compass-hint { margin: 2px 0 8px; color: var(--text-muted); font-size: 12px; line-height: 1.6; max-width: 540px; }
-.overlay-root { position: fixed; inset: 0; overflow: hidden; background: transparent; }
-.radial-stage { position: fixed; inset: 0; display: grid; place-items: center; z-index: 1; }
-/* 完整环形应用栏 */
-.dial { position: relative; width: var(--dial-size); height: var(--dial-size); border-radius: 50%; background: radial-gradient(circle at 50% 38%, rgba(66,58,88,.38), rgba(18,16,28,.5)); backdrop-filter: blur(18px) saturate(1.15); box-shadow: 0 18px 60px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 80px rgba(255,255,255,.05); }
-.dial-outline { position: absolute; inset: 5px; border-radius: 50%; border: 1px solid rgba(255,255,255,.20); pointer-events: none; }
-.dial-inner-line { position: absolute; inset: 12%; border-radius: 50%; border: 1px dashed rgba(255,255,255,.14); pointer-events: none; }
-.dial-glow { position: absolute; left: 50%; top: 50%; width: calc(var(--glow-radius) * 2); height: calc(var(--glow-radius) * 2); margin: calc(var(--glow-radius) * -1) 0 0 calc(var(--glow-radius) * -1); transform: rotate(var(--glow-angle)); border-radius: 50%; border: 2.5px solid transparent; border-top-color: var(--accent); filter: drop-shadow(0 0 8px var(--accent)); pointer-events: none; }
-.dial-item { position: absolute; left: 50%; top: 50%; width: var(--slot-size); height: var(--slot-size); transform: translate(-50%,-50%) rotate(var(--slot-angle)) translateY(calc(var(--slot-offset) * -1)) rotate(calc(var(--slot-angle) * -1)); display: grid; place-items: center; background: transparent; border: 0; color: #fff; padding: 0; }
-.dial-item.empty { visibility: hidden; opacity: 0; }
-.dial-item-icon { width: 100%; height: 100%; display: grid; place-items: center; }
+.overlay-root {
+  position: fixed; inset: 0; overflow: hidden; background: transparent; pointer-events: none; font-family: var(--font-ui);
+  --dial-size: min(var(--preferred-diameter), 72vmin);
+  --slot-size: clamp(46px, calc(var(--dial-size) * .2), 84px);
+  --slot-offset: calc(var(--dial-size) * .39);
+}
+.radial-stage { position: absolute; inset: 0; display: grid; place-items: center; }
+.dial {
+  position: relative; width: var(--dial-size); aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, rgba(66,58,88,.38), rgba(18,16,28,.5));
+  box-shadow: 0 18px 52px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 72px rgba(255,255,255,.05);
+  animation: dial-in 110ms ease-out;
+}
+@keyframes dial-in { from { opacity: .82; transform: scale(.97); } }
+.dial-outline { position: absolute; inset: 5px; border-radius: 50%; border: 1px solid rgba(255,255,255,.20); }
+.dial-inner-line { position: absolute; inset: 12%; border-radius: 50%; border: 1px dashed rgba(255,255,255,.14); }
+.dial-glow { position: absolute; inset: 5%; border-radius: 50%; border: 2.5px solid transparent; border-top-color: var(--accent); transform: rotate(var(--glow-angle)); filter: drop-shadow(0 0 6px var(--accent)); pointer-events: none; }
+.dial-item { position: absolute; left: 50%; top: 50%; width: var(--slot-size); height: var(--slot-size); transform: translate(-50%,-50%) rotate(var(--slot-angle)) translateY(calc(var(--slot-offset) * -1)) rotate(calc(var(--slot-angle) * -1)); display: grid; place-items: center; color: #fff; }
+.dial-item.empty { visibility: hidden; }
+.dial-item-icon { width: 100%; height: 100%; display: grid; place-items: center; border-radius: 50%; transition: transform 90ms ease-out; }
 .dial-item-icon svg, .dial-item-icon img { width: 80%; height: 80%; object-fit: contain; }
-.dial-item-icon svg { color: #efeaf2; filter: drop-shadow(0 2px 5px rgba(0,0,0,.45)); }
-.dial-item.active .dial-item-icon svg, .dial-item.active .dial-item-icon img { color: #fff; filter: drop-shadow(0 0 9px var(--accent)) drop-shadow(0 0 2px rgba(255,255,255,.9)); }
-.dial-chevron { position: absolute; right: 3px; top: 3px; color: rgba(255,255,255,.85); filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
-.dial-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 36%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 40%, rgba(58,50,74,.55), rgba(22,20,32,.62)); backdrop-filter: blur(10px); box-shadow: 0 0 0 1px rgba(255,255,255,.13), inset 0 0 40px rgba(255,255,255,.05), 0 12px 40px rgba(0,0,0,.4); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; color: #fff; }
-.dial-center-emblem { width: 42%; height: 42%; color: #f3d8a6; filter: drop-shadow(0 0 6px rgba(243,216,166,.6)); }
-.dial-center-label { font-size: 14px; line-height: 1; color: #f0ecef; max-width: 78%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 6px rgba(0,0,0,.5); }
-.radial-hint { position: fixed; left: 50%; bottom: 8vh; transform: translateX(-50%); z-index: 2; padding: 11px 20px; border-radius: 999px; background: color-mix(in srgb, var(--bg-card-solid) 88%, transparent); border: 1px solid var(--border-subtle); backdrop-filter: blur(20px); color: var(--text-primary); font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.22); white-space: nowrap; }
+.dial-item-icon svg { color: #efeaf2; filter: drop-shadow(0 2px 4px rgba(0,0,0,.45)); }
+.dial-item.active .dial-item-icon { transform: scale(1.06); }
+.dial-item.active .dial-item-icon svg, .dial-item.active .dial-item-icon img { color: #fff; filter: drop-shadow(0 0 7px var(--accent)); }
+.dial-chevron { position: absolute; right: 3px; top: 3px; color: rgba(255,255,255,.85); }
+.dial-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 36%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 40%, rgba(58,50,74,.55), rgba(22,20,32,.62)); box-shadow: 0 0 0 1px rgba(255,255,255,.13), inset 0 0 36px rgba(255,255,255,.05), 0 10px 26px rgba(0,0,0,.4); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: min(7px,1vmin); }
+.dial-center-emblem { width: 42%; height: 42%; color: #f3d8a6; filter: drop-shadow(0 0 5px rgba(243,216,166,.5)); }
+.dial-center-label { font-size: min(14px,4vmin); line-height: 1; color: #f0ecef; max-width: 78%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.radial-hint { position: absolute; left: 50%; bottom: 8vh; transform: translateX(-50%); width: max-content; max-width: 90vw; text-align: center; padding: min(11px,1.8vh) 20px; border-radius: 999px; background: color-mix(in srgb, var(--bg-card-solid) 88%, transparent); border: 1px solid var(--border-subtle); color: var(--text-primary); font-size: min(14px,3.5vmin); box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+.overlay-root.reduce-motion .dial { animation: none; }
+.overlay-root.reduce-motion .dial-item-icon { transition: none; }
+@media (prefers-reduced-transparency: no-preference) and (prefers-reduced-motion: no-preference) {
+  .overlay-root:not(.reduce-motion) .dial { backdrop-filter: blur(6px) saturate(1.15); }
+}
+@media (prefers-reduced-motion: reduce) { .dial { animation: none; } .dial-item-icon { transition: none; } }

@@ -1,5 +1,11 @@
 const messages = {
   zh: {
+    onlineHint: '想换一种语言，也可以呀。第一次需要联网；人家只翻译界面上的说明，会把译文收好，留到下次离线时用♪',
+    translationUpdating: '人家正在整理译文……', translationReady: '译文收好啦，断网也能看♪',
+    translationOffline: '这次没能取到全部译文，先读已经收好的吧。', translationFallback: '暂时连不上翻译服务，先用英文陪你一会儿吧。',
+    translationUnsaved: '这次的译文可以看，但没能存到这台电脑上。', retryTranslation: '再试一次',
+    reduceMotion: '减少动画', reduceMotionHint: '想让罗盘直接展开，就打开这里吧。Windows 开启减少动画时，人家也会跟着安静下来♪',
+    previousPage: '上一页', nextPage: '下一页', iconLoading: '人家把图标拿来啦……', iconNoResults: '没找到这样的图标呢，换个关键词试试吧♪', iconLoadFailed: '这次没能打开图标库，关掉再试一次吧。',
     settings: '设置', backToBall: '回到小球身边', general: '常规', actions: '罗盘选项', about: '关于',
     generalLead: '和人家一起，把罗盘的模样、习性与醒来的方式，都慢慢调成你喜欢的样子吧♪', theme: '主题', peach: '桃粉', custom: '自定义', accent: '主题色', dark: '深色模式', language: '语言',
     appearance: '模样与大小', ballStyle: '悬浮球样式', solid: '单色球体', textBall: '文字球体', iconBall: '图标球体', ballText: '球体文字', ballTextPlaceholder: '最多四个字呀', image: '自定义图片', ballColor: '悬浮球颜色', chooseBallImage: '换一张图片', cropBallImage: '把这张图片裁成喜欢的样子', cropZoom: '缩放', ballRadius: '悬浮窗圆角', ballSize: '悬浮球大小', ballOpacity: '悬浮球透明度', compassOpacity: '窗口背景透明度', compassSize: '罗盘窗口大小', uiScale: '页面整体缩放', iconSize: '图标大小', fontSize: '文字大小', fontFamily: '字体',
@@ -10,6 +16,12 @@ const messages = {
     aboutLead: '一个安安静静陪在桌面上的 Fluent 快捷启动器，Windows 10/11 与触屏都适用♪', version: '版本', author: '作者', contributors: '一起写故事的人', copyright: '版权', license: '开源协议', openRepository: '打开 GitHub 仓库', softwareUpdate: '软件更新', updateLead: '想看看罗盘有没有焕然一新？人家替你去星海那头问问♪', checkUpdate: '检查更新', checkingUpdate: '正在向星海询问……', latestVersion: '已经是最新的啦，今天也闪闪发亮呢♪', updateAvailable: '远方有新故事在等你', newVersion: '新的故事版本', releaseNotes: '发布说明', downloadInstall: '下载并安装', installingUpdate: '正在把新故事接回家……', downloadProgress: '下载进度', updateFailed: '这次没能接住……更新失败了', missingInstaller: '这个版本里没有找到 Windows x64 安装包呢', quit: '退出程序', quit1: '要和罗盘道别了吗？', quit2: '真的舍得让人家先回到记忆里吗……？', quit3: '最后一次确认：道别之后，小球和托盘都会睡去；想再见面，就要重新唤醒人家哦。', continueQuit: '那就道别吧', stay: '再陪一会儿', executed: '已经出发啦♪', startupUpdated: '醒来的方式，人家已经记下啦♪', inspectFailed: '这个小家伙……人家一时没看懂它', emptyAction: '新的选项', newMenu: '新的子菜单'
   },
   en: {
+    onlineHint: 'Other languages need an internet connection the first time. Only built-in interface text is translated and saved for offline use.',
+    translationUpdating: 'Refreshing translations…', translationReady: 'Translation saved for offline use.',
+    translationOffline: 'Could not refresh all translations. Showing available translations, with English for missing text.', translationFallback: 'Translation service unavailable. Showing English for now.',
+    translationUnsaved: 'Translations are available for this session but could not be saved.', retryTranslation: 'Try again',
+    reduceMotion: 'Reduce motion', reduceMotionHint: 'Open the compass without animation. The Windows reduced motion preference is also respected.',
+    previousPage: 'Previous', nextPage: 'Next', iconLoading: 'Loading icons…', iconNoResults: 'No icons found. Try another keyword.', iconLoadFailed: 'The icons could not be loaded. Close the picker and try again.',
     settings: 'Settings', backToBall: 'Back to floating ball', general: 'General', actions: 'Compass items', about: 'About',
     generalLead: 'Control appearance, sizing, behavior, and startup.', theme: 'Theme', peach: 'Peach pink', custom: 'Custom', accent: 'Accent color', dark: 'Dark mode', language: 'Language',
     appearance: 'Size and display', ballStyle: 'Floating ball style', solid: 'Solid ball', textBall: 'Text ball', iconBall: 'Icon ball', ballText: 'Ball text', ballTextPlaceholder: 'Up to 4 characters', image: 'Custom image', ballColor: 'Ball color', chooseBallImage: 'Replace and crop image', cropBallImage: 'Crop floating image', cropZoom: 'Zoom', ballRadius: 'Floating window radius', ballSize: 'Ball size', ballOpacity: 'Ball opacity', compassOpacity: 'Window background opacity', compassSize: 'Compass window size', uiScale: 'UI scale', iconSize: 'Icon size', fontSize: 'Text size', fontFamily: 'Font',
@@ -22,3 +34,4 @@ const messages = {
 }
 
 export function translate(language, key) { return messages[language]?.[key] ?? messages.zh[key] ?? key }
+export const englishMessages = Object.freeze(messages.en)
