@@ -174,7 +174,7 @@ async function loadPersistedSettings() {
 const editableItems = ref(settings.value.items.map(x => ({...x})))
 const currentEditableItems = computed(() => editBreadcrumb.value.length ? editBreadcrumb.value.at(-1).children : editableItems.value)
 const { t, status: translationStatus, retry: retryTranslation } = useInterfaceLanguage(() => settings.value.language)
-const languageOptions = [['zh','简体中文'], ['en','English'], ...extraLanguages].map(([value, label]) => ({ value, label }))
+const languageOptions = [['zh','简体中文'], ['en','English'], ['ja','日本語'], ...extraLanguages].map(([value, label]) => ({ value, label }))
 const ballStyleOptions = computed(() => [['text','textBall'], ['solid','iconBall'], ['image','image']].map(([value, key]) => ({ value, label: t(key) })))
 const fontOptions = ['MiSans','HarmonyOS','Segoe UI Variable','Microsoft YaHei UI'].map(value => ({ value, label: value === 'HarmonyOS' ? 'HarmonyOS Sans SC' : value }))
 const dockItems = [{id:'general',icon:'fluent:settings-24-regular',label:'general'},{id:'actions',icon:'fluent:grid-24-regular',label:'actions'},{id:'about',icon:'fluent:info-24-regular',label:'about'}]

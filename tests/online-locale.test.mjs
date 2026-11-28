@@ -1,9 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { englishMessages } from '../src/i18n.js'
-import { refreshLocale, matchingEntries } from '../src/utils/onlineLocale.js'
+import { englishMessages, translate } from '../src/i18n.js'
+import { japaneseMessages } from '../src/locales/ja.js'
+import { isOnlineLanguage, refreshLocale, matchingEntries } from '../src/utils/onlineLocale.js'
 
-const language = 'ja'
+const language = 'fr'
+
+test('Japanese is complete and available on the very first offline launch', () => {
+  assert.equal(isOnlineLanguage('ja'), false)
+  assert.deepEqual(Object.keys(japaneseMessages).sort(), Object.keys(englishMessages).sort())
+  for (const key of Object.keys(englishMessages)) {
+    assert.ok(japaneseMessages[key]?.trim())
+    assert.equal(translate('ja', key), japaneseMessages[key])
+  }
+  assert.equal(translate('ja', 'settings'), '設定')
+})
 
 test('one worker handles every catalog batch and is stopped even when the refresh is cancelled during a cache write', async t => {
   const instances = []
@@ -43,6 +54,7 @@ test('one language choice prepares even unseen pages; a fresh offline session ke
   await run({ request: async (_, texts) => { sources.push(...texts); return texts.map(s => '訳:' + s) },
     save: async pack => { disk = structuredClone(pack) } })
   assert.deepEqual(sources.sort(), Object.values(englishMessages).sort())
+  assert.equal(disk.entries.settings.text, 'Paramètres')
   const cached = matchingEntries(disk, language, englishMessages)
   let final
   await run({ cached, request: async () => { throw Error('offline') },
@@ -55,12 +67,12 @@ test('one language choice prepares even unseen pages; a fresh offline session ke
 test('a changed source is not served stale and incomplete batches do not erase good entries', async () => {
   const source = { settings:'Settings', about:'About this app', newKey:'Try again' }
   const cached = matchingEntries({ version:1, language, entries:{
-    settings:{ source:'Settings', text:'設定' }, about:{ source:'About', text:'旧訳' }
+    settings:{ source:'Settings', text:'Décors' }, about:{ source:'About', text:'À propos' }
   } }, language, source)
   assert.equal(cached.about, undefined)
   let final
   await run({ source, cached, request: async () => ['部分'], publish:(entries, phase) => { final = { entries, phase } } })
-  assert.equal(final.entries.settings.text, '設定')
+  assert.equal(final.entries.settings.text, 'Paramètres')
   assert.equal(final.entries.newKey, undefined)
   assert.equal(final.phase, 'translationOffline')
 })

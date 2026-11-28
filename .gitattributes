@@ -1,0 +1,3 @@
+# Preserve the exact bytes from upstream, including on Windows checkouts.
+/vendor/xnx3-translate/translate.js -text -whitespace linguist-vendored
+/public/licenses/xnx3-translate.txt -text
