@@ -22,17 +22,38 @@ const hslToHex = ({ h, s, l }) => {
   return rgbToHex({ r: (p[0] + m) * 255, g: (p[1] + m) * 255, b: (p[2] + m) * 255 })
 }
 const rgba = (hex, alpha) => { const { r, g, b } = hexToRgb(hex); return `rgba(${r}, ${g}, ${b}, ${alpha})` }
+const luminance = hex => {
+  const channels = Object.values(hexToRgb(hex)).map(value => {
+    const s = value / 255
+    return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4
+  })
+  return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722
+}
+const contrast = (a, b) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
+function linkColor(accent, background, dark) {
+  const hsl = rgbToHsl(hexToRgb(accent)), bg = luminance(background)
+  let color = accent
+  while (contrast(luminance(color), bg) < 4.5 && hsl.l > 0 && hsl.l < 1) {
+    hsl.l = clamp(hsl.l + (dark ? .03 : -.03), 0, 1)
+    color = hslToHex(hsl)
+  }
+  return color
+}
 export function createThemeVariables(accentValue, dark = false, neutral = false) {
   const base = rgbToHsl(hexToRgb(accentValue)); const s = clamp(base.s, .48, .9); const accent = hslToHex({ h: base.h, s, l: dark ? clamp(base.l, .58, .72) : clamp(base.l, .4, .56) }); const surface = hslToHex({ h: base.h, s: clamp(base.s * .18, .08, .22), l: dark ? .12 : .97 })
+  const card = neutral ? (dark ? '#2c2c2c' : '#ffffff') : (dark ? '#30232c' : '#fffafd')
+  const ink = luminance(accent)
   return {
+    '--text-link': linkColor(accent, card, dark), '--text-on-accent': contrast(ink, 1) > contrast(ink, 0) ? '#ffffff' : '#000000',
     '--accent': accent, '--accent-light': hslToHex({ h: base.h, s, l: dark ? .8 : .72 }), '--accent-dark': hslToHex({ h: base.h, s, l: dark ? .42 : .34 }), '--accent-hover': hslToHex({ h: base.h, s, l: dark ? .65 : .45 }), '--accent-50': rgba(accent, dark ? .16 : .1), '--accent-200': rgba(accent, dark ? .28 : .22),
     '--bg-base': neutral ? (dark ? '#202020' : '#f3f3f3') : surface,
     '--bg-card': neutral ? (dark ? 'rgba(44,44,44,.58)' : 'rgba(255,255,255,.62)') : (dark ? 'rgba(38,28,36,.56)' : 'rgba(255,255,255,.6)'),
-    '--bg-card-solid': neutral ? (dark ? '#2c2c2c' : '#ffffff') : (dark ? '#30232c' : '#fffafd'),
+    '--bg-card-solid': card,
     '--bg-hover': neutral ? (dark ? '#383838' : '#e8e8e8') : (dark ? '#3b2c38' : '#f9eef6'),
     '--text-primary': neutral ? (dark ? '#ffffff' : '#1b1b1b') : (dark ? '#fff5fb' : '#351a2c'),
     '--text-secondary': neutral ? (dark ? '#d6d6d6' : '#424242') : (dark ? '#e0c9d8' : '#6e4b60'),
-    '--text-muted': neutral ? (dark ? '#a0a0a0' : '#707070') : (dark ? '#ad8c9f' : '#9d738c'),
+    '--text-muted': neutral ? (dark ? '#b0b0b0' : '#656565') : (dark ? '#c4a1b7' : '#805f73'),
+    '--compass-muted': neutral ? (dark ? '#a0a0a0' : '#707070') : (dark ? '#ad8c9f' : '#9d738c'),
     '--border-default': neutral ? (dark ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.14)') : rgba(accent, dark ? .22 : .18),
     '--border-subtle': neutral ? (dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.08)') : rgba(accent, dark ? .12 : .1),
     '--border-strong': neutral ? (dark ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.22)') : rgba(accent, dark ? .34 : .28),

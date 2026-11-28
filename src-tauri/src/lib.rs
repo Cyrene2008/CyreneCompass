@@ -13,14 +13,69 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize};
 
 mod compass_mode;
+mod translation_cache;
 
 const INSTANCE_PORT: u16 = 47682;
 const INSTANCE_PING: &[u8] = b"CYRENE_COMPASS_SHOW\n";
 const INSTANCE_ACK: &[u8] = b"CYRENE_COMPASS_ACK\n";
-static READY: AtomicBool = AtomicBool::new(false);
+#[derive(Debug, PartialEq, Eq)]
+enum MainRequest {
+    Compass(Option<String>),
+    Settings,
+}
+
+impl MainRequest {
+    fn emit(self, app: &tauri::AppHandle) {
+        match self {
+            Self::Compass(Some(item_id)) => { let _ = app.emit_to("main", "compass-show-requested", serde_json::json!({ "itemId": item_id })); }
+            Self::Compass(None) => { let _ = app.emit_to("main", "compass-show-requested", ()); }
+            Self::Settings => { let _ = app.emit_to("main", "compass-settings-requested", ()); }
+        }
+    }
+}
+
+enum MainStartup {
+    Loading(Option<MainRequest>),
+    Ready,
+}
+
+impl MainStartup {
+    fn request(&mut self, request: MainRequest) -> Option<MainRequest> {
+        match self {
+            Self::Loading(pending) => { *pending = Some(request); None }
+            Self::Ready => Some(request),
+        }
+    }
+
+    fn finish(&mut self) -> Option<MainRequest> {
+        match std::mem::replace(self, Self::Ready) {
+            Self::Loading(pending) => pending,
+            Self::Ready => None,
+        }
+    }
+}
+
+static MAIN_STARTUP: Mutex<MainStartup> = Mutex::new(MainStartup::Loading(None));
+
+#[cfg(test)]
+mod startup_tests {
+    use super::{MainRequest, MainStartup};
+
+    #[test]
+    fn last_startup_intent_is_delivered_once_then_requests_pass_through() {
+        let mut state = MainStartup::Loading(None);
+        assert_eq!(state.request(MainRequest::Compass(None)), None);
+        assert_eq!(state.request(MainRequest::Settings), None);
+        assert_eq!(state.finish(), Some(MainRequest::Settings));
+        assert_eq!(state.finish(), None);
+        assert_eq!(state.request(MainRequest::Compass(Some("tools".into()))), Some(MainRequest::Compass(Some("tools".into()))));
+    }
+}
+
 static QUITTING: AtomicBool = AtomicBool::new(false);
 static TOPMOST_HWND: AtomicIsize = AtomicIsize::new(0);
 static BALL_ANCHOR: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+static MAIN_IS_BALL: AtomicBool = AtomicBool::new(true);
 
 #[cfg(target_os = "windows")]
 #[derive(Clone, Copy)]
@@ -124,12 +179,36 @@ fn ping_existing() -> bool {
 }
 fn start_instance_listener(app: tauri::AppHandle, listener: TcpListener) {
     thread::spawn(move || for mut stream in listener.incoming().flatten() {
-        let mut buf = [0u8; 64]; if stream.read(&mut buf).is_ok() && buf.starts_with(INSTANCE_PING) { let _ = stream.write_all(INSTANCE_ACK); let _ = app.emit("compass-show-requested", ()); }
+        let mut buf = [0u8; 64]; if stream.read(&mut buf).is_ok() && buf.starts_with(INSTANCE_PING) { let _ = stream.write_all(INSTANCE_ACK); request_main(&app, MainRequest::Compass(None)); }
+    });
+}
+
+fn request_main(app: &tauri::AppHandle, request: MainRequest) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let ready_request = MAIN_STARTUP.lock().unwrap_or_else(|p| p.into_inner()).request(request);
+        if let Some(request) = ready_request { request.emit(&handle); }
     });
 }
 
 #[tauri::command]
-fn main_window_ready() -> Result<(), String> { READY.store(true, Ordering::Release); Ok(()) }
+fn main_window_ready(app: tauri::AppHandle) -> Result<(), String> {
+    let win = app.get_webview_window("main").ok_or("主窗口不存在")?;
+    if matches!(*MAIN_STARTUP.lock().unwrap_or_else(|p| p.into_inner()), MainStartup::Ready) { return Ok(()); }
+    // The first Tauri show honours focus:false and updates Tao's visible flag.
+    // A raw ShowWindow alone would leave set_focus() disabled in settings.
+    win.show().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "windows")]
+    {
+        let hwnd = win.hwnd().map_err(|e| e.to_string())?.0;
+        set_no_activate(hwnd, true);
+        let overlay = app.get_webview_window("compass-overlay").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
+        watch_window_visibility(hwnd, overlay);
+    }
+    let pending = MAIN_STARTUP.lock().unwrap_or_else(|p| p.into_inner()).finish();
+    if let Some(request) = pending { request.emit(&app); }
+    Ok(())
+}
 
 fn installation_dir() -> PathBuf {
     std::env::current_exe()
@@ -143,7 +222,14 @@ fn config_dir() -> PathBuf { installation_dir().join("data") }
 fn config_path() -> PathBuf { config_dir().join("cyrene-compass.json") }
 
 #[tauri::command]
-fn load_settings() -> Result<Option<serde_json::Value>, String> {
+async fn load_settings() -> Result<Option<serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(read_settings).await.map_err(|e| e.to_string())?
+}
+
+static SETTINGS_IO: Mutex<()> = Mutex::new(());
+
+fn read_settings() -> Result<Option<serde_json::Value>, String> {
+    let _io = SETTINGS_IO.lock().unwrap_or_else(|p| p.into_inner());
     let path = config_path();
     match fs::read_to_string(&path) {
         Ok(content) => serde_json::from_str(&content).map(Some).map_err(|error| format!("配置文件解析错误：{error}")),
@@ -153,7 +239,12 @@ fn load_settings() -> Result<Option<serde_json::Value>, String> {
 }
 
 #[tauri::command]
-fn save_settings(value: serde_json::Value) -> Result<(), String> {
+async fn save_settings(value: serde_json::Value) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || write_settings(value)).await.map_err(|e| e.to_string())?
+}
+
+fn write_settings(value: serde_json::Value) -> Result<(), String> {
+    let _io = SETTINGS_IO.lock().unwrap_or_else(|p| p.into_inner());
     let path = config_path();
     fs::create_dir_all(path.parent().ok_or("无效的配置目录")?).map_err(|error| format!("无法创建配置目录：{error}"))?;
     let content = serde_json::to_string_pretty(&value).map_err(|error| format!("配置文件序列化失败：{error}"))?;
@@ -446,7 +537,7 @@ fn open_external(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn set_window_mode(app: tauri::AppHandle, mode: String, opacity: f64, width: Option<f64>, height: Option<f64>, animate: Option<bool>) -> Result<(), String> {
+fn set_window_mode(app: tauri::AppHandle, mode: String, opacity: f64, width: Option<f64>, height: Option<f64>, animate: Option<bool>) -> Result<(), String> {
     let win = app.get_webview_window("main").ok_or("主窗口不存在")?;
     let (default_w, default_h) = match mode.as_str() { "compass" => (560.0, 630.0), "settings" => (1460.0, 760.0), _ => (88.0, 88.0) };
     let w = width.unwrap_or(default_w).max(44.0);
@@ -456,7 +547,7 @@ async fn set_window_mode(app: tauri::AppHandle, mode: String, opacity: f64, widt
     let scale = win.scale_factor().map_err(|e| e.to_string())?;
     let center_x = old_position.x as f64 + old_size.width as f64 / 2.0;
     let center_y = old_position.y as f64 + old_size.height as f64 / 2.0;
-    if mode != "ball" && old_size.width <= 200 && old_size.height <= 200 {
+    if mode != "ball" && MAIN_IS_BALL.load(Ordering::Relaxed) {
         if let Ok(mut anchor) = BALL_ANCHOR.lock() { *anchor = Some((center_x.round() as i32, center_y.round() as i32)); }
     }
     let anchor = if mode == "ball" { BALL_ANCHOR.lock().ok().and_then(|value| *value) } else { None };
@@ -473,17 +564,17 @@ async fn set_window_mode(app: tauri::AppHandle, mode: String, opacity: f64, widt
         centered_x.clamp(work_left, (work_right - physical_w).max(work_left)),
         centered_y.clamp(work_top, (work_bottom - physical_h).max(work_top)),
     );
-    // ponytail: 原生逐帧 resize 动画已移除（低资源机器上的 2~3s 展开延迟热点）。
-    // 尺寸/位置一次到位，视觉过渡由前端 GSAP 对 .mode-surface 完成。
+    // Apply the final geometry once. The WebView animates only the surface transform.
     let _ = animate;
-    win.set_size(PhysicalSize::new(physical_w.max(44) as u32, physical_h.max(44) as u32)).map_err(|e| e.to_string())?;
-    win.set_position(new_position).map_err(|e| e.to_string())?;
+    let size = PhysicalSize::new(physical_w.max(44) as u32, physical_h.max(44) as u32);
+    if size != old_size { win.set_size(size).map_err(|e| e.to_string())?; }
+    if new_position != old_position { win.set_position(new_position).map_err(|e| e.to_string())?; }
+    MAIN_IS_BALL.store(mode == "ball", Ordering::Relaxed);
     if mode == "ball" { if let Ok(mut anchor) = BALL_ANCHOR.lock() { *anchor = None; } }
-    win.set_always_on_top(true).map_err(|e| e.to_string())?;
     #[cfg(target_os = "windows")]
     set_no_activate(win.hwnd().map_err(|e| e.to_string())?.0, mode != "settings");
     let _ = opacity;
-    win.show().map_err(|e| e.to_string())?;
+    // The main window stays visible after hydration; resizing it must never reveal it early.
     if mode == "settings" { win.set_focus().map_err(|e| e.to_string())?; }
     Ok(())
 }
@@ -639,7 +730,11 @@ mod touch_drag_tests {
 }
 
 #[tauri::command]
-fn system_accent() -> String {
+async fn system_accent() -> String {
+    tauri::async_runtime::spawn_blocking(read_system_accent).await.unwrap_or_else(|_| "#0078d4".into())
+}
+
+fn read_system_accent() -> String {
     #[cfg(target_os = "windows")]
     {
         for (key, value_name) in [
@@ -995,7 +1090,7 @@ fn set_compass_mode(enabled: bool, hold_ms: u64, hijack: bool) {
 
 #[tauri::command]
 fn open_submenu_compass(app: tauri::AppHandle, item_id: String) {
-    let _ = app.emit("compass-show-requested", serde_json::json!({ "itemId": item_id }));
+    request_main(&app, MainRequest::Compass(Some(item_id)));
 }
 
 #[tauri::command]
@@ -1003,13 +1098,14 @@ fn quit_app(app: tauri::AppHandle) { QUITTING.store(true, Ordering::Release); ap
 
 #[cfg(target_os = "windows")]
 pub(crate) fn set_no_activate(hwnd: windows_sys::Win32::Foundation::HWND, enabled: bool) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOACTIVATE, SWP_NOSIZE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW};
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
         let next = if enabled { style | WS_EX_NOACTIVATE as i32 | WS_EX_TOOLWINDOW as i32 } else { (style & !(WS_EX_NOACTIVATE as i32)) | WS_EX_TOOLWINDOW as i32 };
         let next = next & !(WS_EX_APPWINDOW as i32);
+        if next == style { return; }
         SetWindowLongW(hwnd, GWL_EXSTYLE, next);
-        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_SHOWWINDOW | if enabled { SWP_NOACTIVATE } else { 0 };
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_NOACTIVATE;
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
     }
 }
@@ -1093,7 +1189,7 @@ fn watch_window_visibility(hwnd: windows_sys::Win32::Foundation::HWND, overlay_h
         let mut tick: u32 = 0;
         loop {
             let hwnd = handle as windows_sys::Win32::Foundation::HWND;
-            if hwnd.is_null() {
+            if hwnd.is_null() || QUITTING.load(Ordering::Acquire) {
                 break;
             }
             let (visible, iconic) = is_window_visible_iconic(hwnd);
@@ -1118,7 +1214,7 @@ fn watch_window_visibility(hwnd: windows_sys::Win32::Foundation::HWND, overlay_h
 
 fn create_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let settings = MenuItem::with_id(app, "settings", "打开设置", true, None::<&str>)?; let menu = Menu::with_items(app, &[&settings])?;
-    TrayIconBuilder::with_id("compass-tray").icon(app.default_window_icon().cloned().unwrap()).tooltip("Cyreneの罗盘").menu(&menu).show_menu_on_left_click(false).on_tray_icon_event(|tray, event| { if let tauri::tray::TrayIconEvent::Click { button: tauri::tray::MouseButton::Left, button_state: tauri::tray::MouseButtonState::Up, .. } = event { let _ = tray.app_handle().emit("compass-show-requested", ()); } }).on_menu_event(|app, event| { if event.id.as_ref() == "settings" { let _ = app.emit("compass-settings-requested", ()); } }).build(app)?; Ok(())
+    TrayIconBuilder::with_id("compass-tray").icon(app.default_window_icon().cloned().unwrap()).tooltip("Cyreneの罗盘").menu(&menu).show_menu_on_left_click(false).on_tray_icon_event(|tray, event| { if let tauri::tray::TrayIconEvent::Click { button: tauri::tray::MouseButton::Left, button_state: tauri::tray::MouseButtonState::Up, .. } = event { request_main(tray.app_handle(), MainRequest::Compass(None)); } }).on_menu_event(|app, event| { if event.id.as_ref() == "settings" { request_main(app, MainRequest::Settings); } }).build(app)?; Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1164,23 +1260,8 @@ pub fn run() {
             if let Ok(hwnd) = window.hwnd() {
                 set_no_activate(hwnd.0, true);
                 watch_foreground_changes(hwnd.0);
-                let overlay_hwnd = app.get_webview_window("compass-overlay").and_then(|overlay| overlay.hwnd().ok()).map(|overlay| overlay.0 as isize).unwrap_or(0);
-                watch_window_visibility(hwnd.0, overlay_hwnd);
-                let handle = hwnd.0 as isize;
-                thread::spawn(move || {
-                    let hwnd_handle = handle as windows_sys::Win32::Foundation::HWND;
-                    for _ in 0..24 {
-                        if READY.load(Ordering::Acquire) { break; }
-                        unsafe {
-                            use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNA};
-                            ShowWindow(hwnd_handle, SW_SHOWNA);
-                        }
-                        raise_topmost(hwnd_handle);
-                        thread::sleep(Duration::from_millis(400));
-                    }
-                });
             }
         }
         Ok(())
-    }).invoke_handler(tauri::generate_handler![main_window_ready, set_ball_anchor, restore_ball_position, move_window_clamped, begin_touch_drag, update_touch_drag, end_touch_drag, set_window_mode, system_accent, inspect_path, read_visual_data_url, execute_action, configure_startup, check_update, download_and_launch_update, open_external, set_compass_mode, open_submenu_compass, quit_app, load_settings, save_settings]).run(tauri::generate_context!()).expect("error while running Cyrene Compass");
+    }).invoke_handler(tauri::generate_handler![main_window_ready, set_ball_anchor, restore_ball_position, move_window_clamped, begin_touch_drag, update_touch_drag, end_touch_drag, set_window_mode, system_accent, inspect_path, read_visual_data_url, execute_action, configure_startup, check_update, download_and_launch_update, open_external, set_compass_mode, open_submenu_compass, quit_app, load_settings, save_settings, translation_cache::load_translation_cache, translation_cache::save_translation_cache]).run(tauri::generate_context!()).expect("error while running Cyrene Compass");
 }

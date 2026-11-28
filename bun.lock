@@ -10,6 +10,7 @@
         "@tauri-apps/api": "^2.11.1",
         "@tauri-apps/plugin-dialog": "^2.7.2",
         "gsap": "^3.13.0",
+        "i18n-jsautotranslate": "4.0.0",
         "pinia": "^3.0.3",
         "vue": "^3.5.17",
         "vue-fluent-widgets": "^1.0.1",
@@ -218,6 +219,8 @@
     "gsap": ["gsap@3.15.0", "", {}, "sha512-dMW4CWBTUK1AEEDeZc1g4xpPGIrSf9fJF960qbTZmN/QwZIWY5wgliS6JWl9/25fpTGJrMRtSjGtOmPnfjZB+A=="],
 
     "hookable": ["hookable@5.5.3", "", {}, "sha512-Yc+BQe8SvoXH1643Qez1zqLRmbA5rCL+sSmk6TVos0LWVfNIB7PGncdlId77WzLGSIB5KaWgTaNTs2lNVEI6VQ=="],
+
+    "i18n-jsautotranslate": ["i18n-jsautotranslate@4.0.0", "", {}, "sha512-QYxFKYWn8FTxlSAaAcoUwXmQMTU7rZnu61q0lpogb2EmrLmay5L4OoSFPF9/xo0NGHOEI/yK3KbbSVzfhRDL3g=="],
 
     "is-what": ["is-what@5.5.0", "", {}, "sha512-oG7cgbmg5kLYae2N5IVd3jm2s+vldjxJzK1pcu9LfpGuQ93MQSzo0okvRna+7y5ifrD+20FE8FvjusyGaz14fw=="],
 

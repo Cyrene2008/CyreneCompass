@@ -1,0 +1,4 @@
+/* The widget defaults include an opaque body. Keep our transparent desktop
+   canvas and application typography last, also after Vite splits the windows. */
+@import 'vue-fluent-widgets/style.css';
+@import './styles.css';

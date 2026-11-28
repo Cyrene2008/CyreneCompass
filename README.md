@@ -1,10 +1,10 @@
 # Cyreneの罗盘
 
-Cyreneの罗盘是面向 Windows 10/11 与触屏一体机的 Fluent 风格快捷启动器。它使用 Vue 3、Tauri 2 与 GSAP 构建，默认主题色为桃粉色，并提供自定义单色主题与跟随 Windows 强调色的 Fluent 主题。
+Cyreneの罗盘是面向 Windows 10/11 与触屏一体机的 Fluent 风格快捷启动器。它使用 Vue 3 与 Tauri 2 构建，默认主题色为桃粉色，并提供自定义单色主题与跟随 Windows 强调色的 Fluent 主题。
 
-当前稳定版本：**26.0.5**。安装包可从 [GitHub Releases](https://github.com/Cyrene2008/CyreneCompass/releases/tag/v26.0.5) 下载。
+当前稳定版本：**26.0.6**。安装包可从 [GitHub Releases](https://github.com/Cyrene2008/CyreneCompass/releases/tag/v26.0.6) 下载。
 
-发布页提供一个适用于普通用户的安装包：`CyreneCompass_26.0.5_x64-setup.exe`。安装到当前用户目录，不需要安装证书，也不要求用户拥有管理员凭据。
+发布页提供一个适用于普通用户的安装包：`CyreneCompass_26.0.6_x64-setup.exe`。安装到当前用户目录，不需要安装证书，也不要求用户拥有管理员凭据。
 
 ## 当前功能
 
@@ -17,9 +17,11 @@ Cyreneの罗盘是面向 Windows 10/11 与触屏一体机的 Fluent 风格快捷
 - 可调悬浮球大小、罗盘窗口大小、UI 缩放、图标大小、字体大小和背景透明度。
 - 悬浮球支持最多 4 个字的圆形文字模式、Fluent 图标模式以及图片/GIF 模式；4 个字自动按两行显示，图片可选是否裁剪为圆形。
 - UI 缩放最低 50%；无论缩放值如何，每个罗盘元素的物理点击区域均保底为 32 px。
-- 使用 HarmonyOS Sans SC，支持简体中文和英文界面。
+- 简体中文和英文界面完全离线可用。在 **常规 → 语言** 中还可选择繁體中文、日本語、Français 等 17 种语言。首次选择需要联网；[translate.js](https://github.com/xnx3/translate) 固定为 4.0.0，随安装包提供，不从 CDN 加载脚本。程序分批向文本翻译服务请求整份内置文案，包括尚未打开的页面和弹窗。自定义名称、文件路径和命令不会发给翻译服务。
+- 译文按语言缓存在 Windows 当前账户的本地应用数据目录，使用 DPAPI 加密并校验完整性。下次启动先读缓存，再后台更新；断网时保留已有译文，缺失或原文已更改的条目暂用英文。显示译文已保存后，无须提前访问每个页面即可离线使用。
+- 罗盘恢复好外观和位置后才显示。展开动画支持 Windows 的减少动画偏好，也可在 **常规 → 小习惯 → 减少动画** 手动关闭。
 - 桃粉、Fluent、自定义主题色与深色模式；主题色通过单一强调色派生整套界面颜色。
-- 离线 Fluent Iconify 图标选择器。系统文件图标默认优先，也可主动覆盖为自定义图片或 Iconify 图标。
+- 离线 Fluent Iconify 图标选择器支持全库搜索与分页。系统文件图标默认优先，也可主动覆盖为自定义图片或 Iconify 图标。
 - 原生文件拖放：文件、文件夹、快捷方式、媒体、脚本和可执行文件均由 Windows Shell 解析。
 - `.lnk` 会额外解析真实目标用于识别，但执行时保留快捷方式本身，从而保留参数、工作目录和快捷方式行为。
 - 支持文件路径、URI、URL、PowerShell 脚本，以及通过 `ShellExecuteW("runas")` 进行的管理员执行。
@@ -33,6 +35,8 @@ Cyreneの罗盘是面向 Windows 10/11 与触屏一体机的 Fluent 风格快捷
 ## 开发
 
 要求：Node.js 20+、Rust stable、Windows 10/11、WebView2。
+
+检查透明窗口时，可先运行 `bun run build`，再运行 `python scripts/check-window-shape.py`（需 Edge、Python Playwright 和 Pillow）。这个检查使用独立的无头浏览器和测试配置，验证悬浮球、展开中和展开后的罗盘四角透明，不会启动桌面程序。
 
 坐标换算与移动队列回归测试：
 
@@ -68,7 +72,7 @@ bun run tauri:build
 
 安装包输出为：
 
-- `src-tauri/target/release/bundle/nsis/CyreneCompass_26.0.5_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/CyreneCompass_26.0.6_x64-setup.exe`
 
 应用清单固定使用 `uiAccess=false`。项目不安装自签名证书，不复制系统进程令牌，也不要求安装到受保护目录。
 
@@ -93,7 +97,7 @@ public/cyrene.png            应用 Logo
 
 ## 说明
 
-项目当前版本为 `26.0.5`。配置以明文 JSON 保存在安装目录的 `data/cyrene-compass.json`，可直接随软件文件夹整体迁移；老版本用户首次启动会自动把 WebView 本地存储迁移到该文件。
+项目当前版本为 `26.0.6`。配置以明文 JSON 保存在安装目录的 `data/cyrene-compass.json`，可直接随软件文件夹整体迁移；老版本用户首次启动会自动把 WebView 本地存储迁移到该文件。
 
 - 作者：Cyrene2008 (星海昔涟)
 - 版权：Copyright (C) Cyrene2008 2026. All Rights Reserved.
@@ -101,6 +105,12 @@ public/cyrene.png            应用 Logo
 - 项目仓库：[Cyrene2008/CyreneCompass](https://github.com/Cyrene2008/CyreneCompass)
 
 ## 版本历史
+
+### 26.0.6
+
+- 悬浮球在恢复位置和样式后再显示；罗盘展开时就能打开设置，也可选择减少动画。修正透明窗口四角的黑边，以及浅色主题下的作者卡片。
+- 语言菜单新增 17 种可选语言。翻译脚本随程序提供，整份界面译文按语言加密保存；首次翻译完成后，未打开过的页面也能离线显示。
+- 图标库改为按需加载，支持全库搜索与分页浏览。
 
 ### 26.0.0 - 初次发布（2026-08-01）
 
