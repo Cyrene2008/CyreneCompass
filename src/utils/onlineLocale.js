@@ -2,7 +2,7 @@ import { englishMessages } from '../i18n.js'
 
 // Provider identifiers from xnx3/translate's language.json catalog.
 export const extraLanguages = [
-  ['zh-Hant','繁體中文','chinese_traditional'], ['ja','日本語','japanese'], ['ko','한국어','korean'],
+  ['zh-Hant','繁體中文','chinese_traditional'], ['ko','한국어','korean'],
   ['fr','Français','french'], ['de','Deutsch','deutsch'], ['es','Español','spanish'],
   ['it','Italiano','italian'], ['pt','Português','portuguese'], ['nl','Nederlands','dutch'],
   ['pl','Polski','polish'], ['ru','Русский','russian'], ['uk','Українська','ukrainian'],
@@ -14,12 +14,18 @@ export const isOnlineLanguage = code => byCode.has(code)
 const valid = text => typeof text === 'string' && text.trim().length > 0 && text.length <= 2048
 const interfaceTexts = new Set(Object.values(englishMessages))
 
+function interfaceEntry(language, key, source, text) {
+  // The service can read the isolated word "Settings" as stage scenery (Décors).
+  if (language === 'fr' && key === 'settings' && source === 'Settings') text = 'Paramètres'
+  return { source, text }
+}
+
 export function matchingEntries(pack, language, source) {
   const entries = Object.create(null)
   if (pack?.version !== 1 || pack.language !== language) return entries
   for (const [key, original] of Object.entries(source)) {
     const entry = pack.entries?.[key]
-    if (entry?.source === original && valid(entry.text)) entries[key] = { source: original, text: entry.text }
+    if (entry?.source === original && valid(entry.text)) entries[key] = interfaceEntry(language, key, original, entry.text)
   }
   return entries
 }
@@ -72,7 +78,7 @@ export async function refreshLocale({ language, source, cached, signal, request,
       const translated = await send(language, group.map(([, text]) => text), signal)
       if (signal.aborted) return
       if (!Array.isArray(translated) || translated.length !== group.length || !translated.every(valid)) throw Error('Incomplete translation')
-      group.forEach(([key, original], index) => { entries[key] = { source: original, text: translated[index] } })
+      group.forEach(([key, original], index) => { entries[key] = interfaceEntry(language, key, original, translated[index]) })
       dirty = true
       publish({ ...entries }, 'translationUpdating')
       // Keep new pages across a shutdown or language switch midway through the first download.

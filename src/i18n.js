@@ -1,6 +1,9 @@
+import { japaneseMessages } from './locales/ja.js'
+
 const messages = {
+  ja: japaneseMessages,
   zh: {
-    onlineHint: '想换一种语言，也可以呀。第一次需要联网；人家只翻译界面上的说明，会把译文收好，留到下次离线时用♪',
+    onlineHint: '简体中文、英文和日语，断网也能用。其他语言第一次需要联网，人家只翻译罗盘自带的文字，收好译文后就能离线看啦♪',
     translationUpdating: '人家正在整理译文……', translationReady: '译文收好啦，断网也能看♪',
     translationOffline: '这次没能取到全部译文，先读已经收好的吧。', translationFallback: '暂时连不上翻译服务，先用英文陪你一会儿吧。',
     translationUnsaved: '这次的译文可以看，但没能存到这台电脑上。', retryTranslation: '再试一次',
@@ -16,7 +19,7 @@ const messages = {
     aboutLead: '一个安安静静陪在桌面上的 Fluent 快捷启动器，Windows 10/11 与触屏都适用♪', version: '版本', author: '作者', contributors: '一起写故事的人', copyright: '版权', license: '开源协议', openRepository: '打开 GitHub 仓库', softwareUpdate: '软件更新', updateLead: '想看看罗盘有没有焕然一新？人家替你去星海那头问问♪', checkUpdate: '检查更新', checkingUpdate: '正在向星海询问……', latestVersion: '已经是最新的啦，今天也闪闪发亮呢♪', updateAvailable: '远方有新故事在等你', newVersion: '新的故事版本', releaseNotes: '发布说明', downloadInstall: '下载并安装', installingUpdate: '正在把新故事接回家……', downloadProgress: '下载进度', updateFailed: '这次没能接住……更新失败了', missingInstaller: '这个版本里没有找到 Windows x64 安装包呢', quit: '退出程序', quit1: '要和罗盘道别了吗？', quit2: '真的舍得让人家先回到记忆里吗……？', quit3: '最后一次确认：道别之后，小球和托盘都会睡去；想再见面，就要重新唤醒人家哦。', continueQuit: '那就道别吧', stay: '再陪一会儿', executed: '已经出发啦♪', startupUpdated: '醒来的方式，人家已经记下啦♪', inspectFailed: '这个小家伙……人家一时没看懂它', emptyAction: '新的选项', newMenu: '新的子菜单'
   },
   en: {
-    onlineHint: 'Other languages need an internet connection the first time. Only built-in interface text is translated and saved for offline use.',
+    onlineHint: 'Simplified Chinese, English, and Japanese work offline. Other languages need internet access the first time. Only built-in interface text is sent for translation and saved for offline use.',
     translationUpdating: 'Refreshing translations…', translationReady: 'Translation saved for offline use.',
     translationOffline: 'Could not refresh all translations. Showing available translations, with English for missing text.', translationFallback: 'Translation service unavailable. Showing English for now.',
     translationUnsaved: 'Translations are available for this session but could not be saved.', retryTranslation: 'Try again',

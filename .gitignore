@@ -3,6 +3,7 @@
 /dist/
 /coverage/
 /.vite/
+/src/generated/translate-sdk.mjs
 
 # Rust and Tauri generated output
 /target/
