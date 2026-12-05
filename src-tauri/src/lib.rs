@@ -14,6 +14,8 @@ use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize};
 
 mod compass_mode;
 mod translation_cache;
+#[cfg(target_os = "windows")]
+mod win_priority;
 
 const INSTANCE_PORT: u16 = 47682;
 const INSTANCE_PING: &[u8] = b"CYRENE_COMPASS_SHOW\n";
@@ -1228,23 +1230,11 @@ pub fn run() {
     if ping_existing() { std::process::exit(0); }
     let listener = TcpListener::bind(addr()).expect("无法创建单实例 IPC");
     tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(move |app| {
+        #[cfg(target_os = "windows")]
+        win_priority::install(app.handle());
         start_instance_listener(app.handle().clone(), listener);
         create_tray(app)?;
         compass_mode::init(app.handle().clone());
-        #[cfg(target_os = "windows")]
-        {
-            use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, SetPriorityClass, SetThreadPriority, SetProcessInformation, ProcessPowerThrottling, PROCESS_POWER_THROTTLING_STATE, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, ABOVE_NORMAL_PRIORITY_CLASS, THREAD_PRIORITY_ABOVE_NORMAL};
-            unsafe {
-                SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
-                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-                let throttling = PROCESS_POWER_THROTTLING_STATE {
-                    Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-                    ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-                    StateMask: 0,
-                };
-                SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling as *const _ as *const std::ffi::c_void, std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32);
-            }
-        }
         #[cfg(target_os = "windows")]
         {
             for window in app.webview_windows().values() {
