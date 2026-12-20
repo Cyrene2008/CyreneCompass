@@ -131,4 +131,7 @@ export const japaneseMessages = Object.freeze({
   inspectFailed: 'この項目を読み取れなかったよ',
   emptyAction: '新しい項目',
   newMenu: '新しいサブメニュー',
+  diagnostics: '診断とプライバシー',
+  diagnosticsTitle: '診断情報とエラー報告を送信',
+  diagnosticsHint: 'アプリの改善のため、匿名のエラー・パフォーマンス・利用状況のみを送信します。コンパス項目・パス・ローカル設定は含まれません。',
 })

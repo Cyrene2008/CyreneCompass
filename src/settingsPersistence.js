@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { reportError } from './utils/errorReporting.js'
 
 const legacyKey = 'cyrene-compass-settings'
 const unsavedKey = 'cyrene-compass-unsaved'
@@ -12,7 +13,10 @@ export async function readSettings() {
   try {
     const value = await invoke('load_settings')
     if (value) return { value, migrate: false }
-  } catch { /* Try the previous WebView copy. */ }
+  } catch (error) {
+    reportError(error, { tags: { source: 'settings_load' } })
+    /* Try the previous WebView copy. */
+  }
   return { value: local(legacyKey), migrate: true }
 }
 
@@ -46,7 +50,8 @@ export function createSettingsPersistence(getSettings, getSystemAccent) {
         try {
           await invoke('save_settings', { value })
           try { localStorage.removeItem(unsavedKey); localStorage.removeItem(legacyKey) } catch {}
-        } catch {
+        } catch (error) {
+          reportError(error, { tags: { source: 'settings_save' } })
           try { localStorage.setItem(unsavedKey, JSON.stringify(value)) } catch {}
         }
       }

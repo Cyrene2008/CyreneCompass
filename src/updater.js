@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { reportError } from './utils/errorReporting.js'
 
 export const CURRENT_VERSION = '26.0.6'
 
@@ -62,6 +63,7 @@ export async function checkForUpdates(silent = false) {
     updateState.value.checked = true
     updateState.value.checking = false
     if (!silent) updateState.value.error = String(error)
+    reportError(error, { tags: { source: 'updater_check' } })
   }
 }
 
@@ -85,6 +87,7 @@ export async function downloadUpdate() {
   } catch (error) {
     updateState.value.error = String(error)
     updateState.value.downloading = false
+    reportError(error, { tags: { source: 'updater_download' } })
   } finally {
     if (typeof removeProgress === 'function') removeProgress()
   }

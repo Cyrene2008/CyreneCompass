@@ -36,6 +36,7 @@ import { createThemeVariables, DEFAULT_ACCENT } from './theme'
 import { useInterfaceLanguage } from './useInterfaceLanguage'
 import { directionSlotItems } from './utils/compassMode'
 import { baseItems } from './utils/defaultItems'
+import { setSensitiveValueProvider } from './utils/errorReporting'
 
 const defaults = { theme: 'peach', accent: DEFAULT_ACCENT, dark: false, language: 'zh', compassSize: 560, uiScale: 100, fontFamily: 'MiSans', reduceMotion: false, items: baseItems() }
 const settings = shallowRef(defaults)
@@ -45,6 +46,20 @@ const { t } = useInterfaceLanguage(() => settings.value.language, { cacheOnly: t
 const held = shallowRef(null)
 const shown = computed(() => held.value || settings.value)
 const slots = computed(() => directionSlotItems(shown.value.items))
+setSensitiveValueProvider(() => {
+  const values = []
+  const visit = list => {
+    for (const item of list || []) {
+      if (!item) continue
+      for (const key of ['label', 'target', 'sourcePath', 'resolvedTarget']) {
+        if (typeof item[key] === 'string') values.push(item[key])
+      }
+      visit(item.children)
+    }
+  }
+  visit(settings.value.items)
+  return values
+})
 const activeIndex = ref(-1)
 const rootStyle = computed(() => {
   const { theme, accent, dark, systemAccent, fontFamily, compassSize, uiScale } = shown.value
