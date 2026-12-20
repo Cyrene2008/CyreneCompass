@@ -44,6 +44,7 @@
               <p id="motion-hint" class="tab-compass-hint">{{ t('reduceMotionHint') }}</p>
               <div class="field"><span>{{ t('autoHide') }}</span><FluentSwitch v-model="settings.autoHide" @change="persist" /></div><NumberField v-model="settings.autoHideSeconds" :label="t('autoHideSeconds')" :unit="t('seconds')" :min="3" :max="30" @change="persist"/><div class="field"><span>{{ t('tabCompass') }}</span><FluentSwitch v-model="settings.tabCompass" @change="persist" /></div><template v-if="settings.tabCompass"><NumberField v-model="settings.tabCompassHold" :label="t('tabCompassHold')" :unit="t('seconds')" :min="0.5" :max="2" :step="0.1" @change="persist"/><div class="field"><span>{{ t('tabCompassHijack') }}</span><FluentSwitch v-model="settings.tabCompassHijack" @change="persist" /></div><p v-if="settings.tabCompassHijack" class="tab-compass-hint">{{ t('tabCompassHijackHint') }}</p><p class="tab-compass-hint">{{ t('tabCompassHint') }}</p></template></div>
             <div class="setting-card"><h2>{{ t('startup') }}</h2><div class="field"><span>{{ t('scheduled') }}</span><FluentSwitch v-model="settings.autoStart" @change="toggleStartup('scheduled')" /></div><div class="field"><span>{{ t('registry') }}</span><FluentSwitch v-model="settings.registryStart" @change="toggleStartup('registry')" /></div></div>
+            <div class="setting-card"><h2>{{ t('diagnostics') }}</h2><div class="field"><span>{{ t('diagnosticsTitle') }}</span><FluentSwitch v-model="settings.diagnosticsEnabled" @change="persist" /></div><p class="tab-compass-hint">{{ t('diagnosticsHint') }}</p></div>
           </section>
           <section v-else-if="section === 'actions'" key="actions">
             <h1>{{ t('actions') }}</h1><p class="hint-line">{{ t('editorHint') }}</p>
@@ -117,6 +118,7 @@
 
     <IconPicker v-if="iconPickerItem" :t="t" @choose="chooseIcon" @custom="chooseCustomItemIcon" @restore="restoreSystemIcon" @close="iconPickerItem = null" />
     <div v-if="exitStage" class="modal-layer"><div class="modal confirm-modal"><Icon class="confirm-icon" icon="fluent:warning-24-filled" /><h2>{{ exitText }}</h2><div class="modal-actions"><button class="secondary-btn" @click="exitSecondary">{{ exitStage === 3 ? t('confirm') : t('cancel') }}</button><button class="primary-btn" @click="exitPrimary">{{ exitStage === 3 ? t('cancel') : t('confirm') }}</button></div></div></div>
+    <div v-if="noticeKind" class="modal-layer"><div class="modal confirm-modal telemetry-notice-modal" role="dialog" aria-modal="true" aria-labelledby="telemetry-notice-title"><Icon class="confirm-icon" icon="fluent:info-24-regular" /><h2 id="telemetry-notice-title">{{ t(noticeKind === 'upgrade' ? 'diagnosticsUpgradeTitle' : 'diagnosticsFirstRunTitle') }}</h2><p>{{ t(noticeKind === 'upgrade' ? 'diagnosticsUpgradeBody' : 'diagnosticsFirstRunBody') }}</p><p class="telemetry-notice-hint">{{ t('diagnosticsHint') }}</p><div class="modal-actions"><button class="secondary-btn" @click="disableDiagnosticsFromNotice">{{ t('diagnosticsTurnOff') }}</button><button class="primary-btn" @click="dismissDiagnosticsNotice">{{ t('diagnosticsKeepOn') }}</button></div></div></div>
     <FloatingImageCropper v-if="cropSource" :source="cropSource" :title="t('cropBallImage')" :zoom-label="t('cropZoom')" :cancel-label="t('cancel')" :confirm-label="t('confirm')" @cancel="cropSource = ''" @confirm="saveCroppedBallImage" />
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
@@ -146,6 +148,9 @@ import { createWindowModeSwitch, waitForFold } from './utils/windowModeSwitch'
 import { dataUrlByteLength, resolveBallRadius } from './utils/floatingBallStyle'
 import { positionForRestore } from './utils/windowPosition'
 import { CURRENT_VERSION, checkForUpdates, downloadUpdate, updateState } from './updater'
+import { setDiagnosticsEnabled } from './utils/sentry'
+import { reportError, setSensitiveValueProvider } from './utils/errorReporting'
+import { getTelemetryNoticeKind, markTelemetryNoticeSeen } from './utils/telemetryNotice'
 
 const version = CURRENT_VERSION; const mode = ref('ball'); const section = ref('general'); const breadcrumb = ref([]); const editBreadcrumb = ref([]); const toast = ref(''); const gridRef = ref(); const shellRef = ref(); const editorGridRef = ref(); const selectedId = ref(null); const hoverIndex = ref(-1); const draggingId = ref(null); const suppressNextClick = ref(false); const settingsContentRef = ref(); const reorder = ref(null); const iconPickerItem = ref(null); const exitStage = ref(0); const systemAccent = ref('#0078d4'); const cropSource = ref(''); const dragActive = ref(false); let idleTimer; const transitioning = ref(false); const cleanups = []
 const contributors = [{github:'Cyrene2008',name:'Cyrene2008',alias:'星海昔涟',roles:'Main Idea · Code · Design',avatar:'/avatars/Cyrene2008.png'},{github:'LeafS825',name:'LeafS825',alias:'叶背影',roles:'Idea · Code · Design',avatar:'/avatars/LeafS825.png'}]
@@ -153,25 +158,42 @@ import { baseItems } from './utils/defaultItems'
 import { readSettings, createSettingsPersistence } from './settingsPersistence'
 function migrateLegacyDefaults(value){if(!value?.items)return value;const replacements=new Map([['1',['PowerPoint','fluent:slide-text-24-regular','powerpnt.exe','演示文稿','fluent:slide-text-24-regular','powerpnt.exe']],['2',['Browser','fluent:browser-24-regular','https://www.bing.com','浏览器','fluent:globe-24-regular','https://www.bing.com']],['3',['Files','fluent:folder-24-regular','','文件','fluent:folder-24-regular','explorer.exe']],['4',['Screenshot','fluent:camera-24-regular','snippingtool.exe','截图','fluent:screenshot-24-regular','snippingtool.exe']],['5',['PowerShell','fluent:code-24-regular','Get-Process | Select-Object -First 5','进程查看','fluent:code-24-regular','Get-Process | Select-Object -First 5']],['6',['Terminal','fluent:terminal-24-regular','wt.exe','终端','fluent:window-dev-tools-24-regular','wt.exe']],['7',['Calculator','fluent:calculator-24-regular','calc.exe','计算器','fluent:calculator-24-regular','calc.exe']],['8',['Tools','fluent:apps-24-regular','', '教学工具','fluent:toolbox-24-regular','']],['8-1',['Notepad','fluent:notepad-24-regular','notepad.exe','记事本','fluent:notepad-24-regular','notepad.exe']]]);const visit=items=>items?.forEach(item=>{if(!item)return;const rule=replacements.get(item.id);const oldTarget=item.target??'';if(rule&&item.label===rule[0]&&item.icon===rule[1]&&oldTarget===rule[2]){item.label=rule[3];item.icon=rule[4];if(!item.children)item.target=rule[5]}visit(item.children)});visit(value.items);return value}
 function migrateSettings(saved){if(!saved)return saved;if(saved.settingsVersion!==6){const usesLegacyDefaultBall=(saved.ballStyle??'solid')==='solid'&&(saved.ballColor??DEFAULT_ACCENT).toLowerCase()===DEFAULT_ACCENT;const ballStyle=usesLegacyDefaultBall?'text':(saved.ballStyle??'text');saved={...saved,settingsVersion:6,uiScale:saved.uiScale??100,iconSize:saved.iconSize??42,fontSize:saved.fontSize??15,ballRadius:saved.ballRadius??(ballStyle==='image'?(saved.ballImageCrop?50:0):50),ballStyle,ballText:saved.ballText??'罗盘'}}const visitKinds=list=>list?.forEach(item=>{if(!item)return;if(!item.children){const k=item.kind;if(k==='script'){item.kind='app';item.script=true}else if(!['app','file','folder','url'].includes(k)){item.kind=(k==='action'||!k)&&/^https?:\/\//i.test(item.target||'')?'url':(k==='action'||!k?'app':'file')}}visitKinds(item.children)});visitKinds(saved.items);if(!saved.fontFamily)saved.fontFamily='MiSans';return saved}
-const settings = ref({ settingsVersion:6,language:'zh',theme:'peach',accent:DEFAULT_ACCENT,dark:false,reduceMotion:false,ballStyle:'text',ballText:'罗盘',ballColor:DEFAULT_ACCENT,ballSize:72,ballOpacity:86,compassOpacity:100,compassSize:560,uiScale:100,iconSize:42,fontSize:15,fontFamily:'MiSans',ballImage:'/cyrene.png',ballRadius:50,autoHide:true,autoHideSeconds:10,tabCompass:true,tabCompassHold:1,tabCompassHijack:false,autoStart:false,registryStart:false,items:baseItems() })
+const settings = ref({ settingsVersion:6,language:'zh',theme:'peach',accent:DEFAULT_ACCENT,dark:false,reduceMotion:false,ballStyle:'text',ballText:'罗盘',ballColor:DEFAULT_ACCENT,ballSize:72,ballOpacity:86,compassOpacity:100,compassSize:560,uiScale:100,iconSize:42,fontSize:15,fontFamily:'MiSans',ballImage:'/cyrene.png',ballRadius:50,autoHide:true,autoHideSeconds:10,tabCompass:true,tabCompassHold:1,tabCompassHijack:false,autoStart:false,registryStart:false,diagnosticsEnabled:true,items:baseItems() })
 const uiScaleDraft = ref(settings.value.uiScale)
 const persistence = createSettingsPersistence(() => settings.value, () => systemAccent.value)
 onBeforeUnmount(persistence.close)
+const noticeKind = ref(null)
 async function loadPersistedSettings() {
   const { value, migrate } = await readSettings()
+  noticeKind.value = getTelemetryNoticeKind({ hasExistingData: Boolean(value) })
   const oldVersion = value?.settingsVersion
   const saved = migrateSettings(migrateLegacyDefaults(value))
   if (saved) {
     settings.value = { ...settings.value, ...saved, settingsVersion: 6 }
+    settings.value.diagnosticsEnabled = settings.value.diagnosticsEnabled !== false
     if (!Array.isArray(settings.value.items)) settings.value.items = baseItems()
     editableItems.value = settings.value.items.map(x => x ? { ...x } : x)
     uiScaleDraft.value = settings.value.uiScale
   }
   persistence.publish()
+  setDiagnosticsEnabled(settings.value.diagnosticsEnabled !== false)
   if (saved && (migrate || oldVersion !== 6)) persistence.save()
 }
-
 const editableItems = ref(settings.value.items.map(x => ({...x})))
+setSensitiveValueProvider(() => {
+  const values = []
+  const visit = list => {
+    for (const item of list || []) {
+      if (!item) continue
+      for (const key of ['label', 'target', 'sourcePath', 'resolvedTarget']) {
+        if (typeof item[key] === 'string') values.push(item[key])
+      }
+      visit(item.children)
+    }
+  }
+  visit(settings.value.items)
+  return values
+})
 const currentEditableItems = computed(() => editBreadcrumb.value.length ? editBreadcrumb.value.at(-1).children : editableItems.value)
 const { t, status: translationStatus, retry: retryTranslation } = useInterfaceLanguage(() => settings.value.language)
 const languageOptions = [['zh','简体中文'], ['en','English'], ['ja','日本語'], ...extraLanguages].map(([value, label]) => ({ value, label }))
@@ -195,6 +217,8 @@ const exitText = computed(() => t(exitStage.value === 1 ? 'quit1' : exitStage.va
 const updateStatusText = computed(() => {if(updateState.value.checking)return t('checkingUpdate');if(updateState.value.available)return `${t('updateAvailable')} ${updateState.value.version}`;if(updateState.value.checked&&!updateState.value.errorKey&&!updateState.value.error)return t('latestVersion');return t('updateLead')})
 function persist() {
   settings.value.items = editableItems.value
+  settings.value.diagnosticsEnabled = settings.value.diagnosticsEnabled !== false
+  setDiagnosticsEnabled(settings.value.diagnosticsEnabled)
   persistence.publish()
   persistence.save()
   noteActivity()
@@ -206,10 +230,15 @@ function applyCompassModeConfig() {
   const signature = JSON.stringify(config)
   if (signature === lastCompassConfig) return
   lastCompassConfig = signature
-  invoke('set_compass_mode', config).catch(() => { if (lastCompassConfig === signature) lastCompassConfig = '' })
+  invoke('set_compass_mode', config).catch(error => {
+    reportError(error, { tags: { source: 'compass_mode_config' } })
+    if (lastCompassConfig === signature) lastCompassConfig = ''
+  })
 }
 async function setTheme(v){settings.value.theme=v;if(v==='peach')settings.value.accent=DEFAULT_ACCENT;if(v==='fluent')await refreshSystemAccent();persist()}
 function showToast(v){toast.value=v;setTimeout(()=>toast.value='',2200)}
+function dismissDiagnosticsNotice(){ markTelemetryNoticeSeen(); noticeKind.value=null }
+function disableDiagnosticsFromNotice(){ settings.value.diagnosticsEnabled=false; persist(); markTelemetryNoticeSeen(); noticeKind.value=null }
 const ballImageRef = ref(null)
 const failedBallImage = ref(null)
 const folding = ref(false)
