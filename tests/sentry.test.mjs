@@ -20,6 +20,7 @@ import {
   shouldRefreshActiveUser
 } from '../src/utils/sentryPolicy.mjs'
 import { reportError, resetErrorReporting, setErrorSink } from '../src/utils/errorReporting.js'
+import { getTelemetryNoticeKind, markTelemetryNoticeSeen, TELEMETRY_NOTICE_KEY } from '../src/utils/telemetryNotice.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = file => fs.readFile(path.join(root, file), 'utf8')
@@ -139,6 +140,17 @@ test('Sentry redacts current compass item labels and targets from event text', (
   assert.equal(redactSensitiveValues({ message: 'Li' }, ['Li']).message, 'Li')
 })
 
+test('telemetry notice distinguishes first launch, upgrade and already seen', () => {
+  const values = new Map()
+  const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)) }
+  assert.equal(getTelemetryNoticeKind({ hasExistingData: false, storage }), 'first-run')
+  assert.equal(getTelemetryNoticeKind({ hasExistingData: true, storage }), 'upgrade')
+  markTelemetryNoticeSeen(storage)
+  assert.equal(values.get(TELEMETRY_NOTICE_KEY), '1')
+  assert.equal(getTelemetryNoticeKind({ hasExistingData: true, storage }), null)
+  assert.equal(getTelemetryNoticeKind({ storage: { getItem() { throw new Error('blocked') } } }), 'first-run')
+})
+
 test('errorReporting forwards errors to the configured sink', () => {
   resetErrorReporting()
   const seen = []
@@ -172,6 +184,14 @@ test('Sentry startup, settings, build and workflow are wired together', async ()
   assert.match(app, /setSensitiveValueProvider/)
   assert.match(app, /@change="persist"/)
   assert.match(app, /settingsPersistence|persistence\.save\(\)/)
+  assert.match(app, /getTelemetryNoticeKind\(\{ hasExistingData: Boolean\(value\) \}\)/)
+  assert.match(app, /telemetry-notice-modal/)
+  assert.match(app, /dismissDiagnosticsNotice/)
+  assert.match(app, /disableDiagnosticsFromNotice/)
+  assert.match(app, /markTelemetryNoticeSeen\(\)/)
+  assert.match(i18n, /diagnosticsFirstRunTitle/)
+  assert.match(i18n, /diagnosticsUpgradeTitle/)
+  assert.match(i18n, /diagnosticsTurnOff/)
   assert.match(overlay, /setSensitiveValueProvider/)
   assert.match(i18n, /diagnosticsTitle/)
   assert.match(updater, /updater_check/)

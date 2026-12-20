@@ -134,4 +134,9 @@ export const japaneseMessages = Object.freeze({
   diagnostics: '診断とプライバシー',
   diagnosticsTitle: '診断情報とエラー報告を送信',
   diagnosticsHint: 'アプリの改善のため、匿名のエラー・パフォーマンス・利用状況のみを送信します。コンパス項目・パス・ローカル設定は含まれません。',
+  diagnosticsFirstRunTitle: 'ようこそ、まず少しだけお知らせ♪',
+  diagnosticsFirstRunBody: 'コンパスをより安定して使いやすくするため、匿名のエラー・低サンプリングのパフォーマンス・利用状況を既定で送信します。コンパス項目・パス・ローカル設定は含まれません。「設定 → 一般 → 診断とプライバシー」からいつでもオフにできます。',
+  diagnosticsUpgradeTitle: 'コンパスが更新されました♪',
+  diagnosticsUpgradeBody: 'このバージョンでは匿名の診断情報（エラー・低サンプリングのパフォーマンス・利用状況）の送信が追加され、既定で有効です。コンパス項目・パス・ローカル設定は含まれません。今すぐ、または「設定 → 一般 → 診断とプライバシー」からオフにできます。',
+  diagnosticsTurnOff: '診断送信をオフにする', diagnosticsKeepOn: '有効のままにする',
 })

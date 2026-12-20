@@ -118,6 +118,7 @@
 
     <IconPicker v-if="iconPickerItem" :t="t" @choose="chooseIcon" @custom="chooseCustomItemIcon" @restore="restoreSystemIcon" @close="iconPickerItem = null" />
     <div v-if="exitStage" class="modal-layer"><div class="modal confirm-modal"><Icon class="confirm-icon" icon="fluent:warning-24-filled" /><h2>{{ exitText }}</h2><div class="modal-actions"><button class="secondary-btn" @click="exitSecondary">{{ exitStage === 3 ? t('confirm') : t('cancel') }}</button><button class="primary-btn" @click="exitPrimary">{{ exitStage === 3 ? t('cancel') : t('confirm') }}</button></div></div></div>
+    <div v-if="noticeKind" class="modal-layer"><div class="modal confirm-modal telemetry-notice-modal" role="dialog" aria-modal="true" aria-labelledby="telemetry-notice-title"><Icon class="confirm-icon" icon="fluent:info-24-regular" /><h2 id="telemetry-notice-title">{{ t(noticeKind === 'upgrade' ? 'diagnosticsUpgradeTitle' : 'diagnosticsFirstRunTitle') }}</h2><p>{{ t(noticeKind === 'upgrade' ? 'diagnosticsUpgradeBody' : 'diagnosticsFirstRunBody') }}</p><p class="telemetry-notice-hint">{{ t('diagnosticsHint') }}</p><div class="modal-actions"><button class="secondary-btn" @click="disableDiagnosticsFromNotice">{{ t('diagnosticsTurnOff') }}</button><button class="primary-btn" @click="dismissDiagnosticsNotice">{{ t('diagnosticsKeepOn') }}</button></div></div></div>
     <FloatingImageCropper v-if="cropSource" :source="cropSource" :title="t('cropBallImage')" :zoom-label="t('cropZoom')" :cancel-label="t('cancel')" :confirm-label="t('confirm')" @cancel="cropSource = ''" @confirm="saveCroppedBallImage" />
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
@@ -149,6 +150,7 @@ import { positionForRestore } from './utils/windowPosition'
 import { CURRENT_VERSION, checkForUpdates, downloadUpdate, updateState } from './updater'
 import { setDiagnosticsEnabled } from './utils/sentry'
 import { reportError, setSensitiveValueProvider } from './utils/errorReporting'
+import { getTelemetryNoticeKind, markTelemetryNoticeSeen } from './utils/telemetryNotice'
 
 const version = CURRENT_VERSION; const mode = ref('ball'); const section = ref('general'); const breadcrumb = ref([]); const editBreadcrumb = ref([]); const toast = ref(''); const gridRef = ref(); const shellRef = ref(); const editorGridRef = ref(); const selectedId = ref(null); const hoverIndex = ref(-1); const draggingId = ref(null); const suppressNextClick = ref(false); const settingsContentRef = ref(); const reorder = ref(null); const iconPickerItem = ref(null); const exitStage = ref(0); const systemAccent = ref('#0078d4'); const cropSource = ref(''); const dragActive = ref(false); let idleTimer; const transitioning = ref(false); const cleanups = []
 const contributors = [{github:'Cyrene2008',name:'Cyrene2008',alias:'星海昔涟',roles:'Main Idea · Code · Design',avatar:'/avatars/Cyrene2008.png'},{github:'LeafS825',name:'LeafS825',alias:'叶背影',roles:'Idea · Code · Design',avatar:'/avatars/LeafS825.png'}]
@@ -160,8 +162,10 @@ const settings = ref({ settingsVersion:6,language:'zh',theme:'peach',accent:DEFA
 const uiScaleDraft = ref(settings.value.uiScale)
 const persistence = createSettingsPersistence(() => settings.value, () => systemAccent.value)
 onBeforeUnmount(persistence.close)
+const noticeKind = ref(null)
 async function loadPersistedSettings() {
   const { value, migrate } = await readSettings()
+  noticeKind.value = getTelemetryNoticeKind({ hasExistingData: Boolean(value) })
   const oldVersion = value?.settingsVersion
   const saved = migrateSettings(migrateLegacyDefaults(value))
   if (saved) {
@@ -233,6 +237,8 @@ function applyCompassModeConfig() {
 }
 async function setTheme(v){settings.value.theme=v;if(v==='peach')settings.value.accent=DEFAULT_ACCENT;if(v==='fluent')await refreshSystemAccent();persist()}
 function showToast(v){toast.value=v;setTimeout(()=>toast.value='',2200)}
+function dismissDiagnosticsNotice(){ markTelemetryNoticeSeen(); noticeKind.value=null }
+function disableDiagnosticsFromNotice(){ settings.value.diagnosticsEnabled=false; persist(); markTelemetryNoticeSeen(); noticeKind.value=null }
 const ballImageRef = ref(null)
 const failedBallImage = ref(null)
 const folding = ref(false)
