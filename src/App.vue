@@ -6,9 +6,11 @@
         <span v-else-if="settings.ballStyle === 'text'" class="ball-text"><span v-for="line in ballTextLines" :key="line">{{ line }}</span></span>
         <Icon v-else icon="fluent:compass-northwest-24-filled" />
       </button>
+      <canvas ref="probePixel" width="1" height="1" aria-hidden="true" style="position:absolute;pointer-events:none"></canvas>
     </div>
 
-    <div v-if="mode === 'compass'" class="compass-view mode-surface" :class="{ 'compass-unfold': entering, 'compass-fold': folding }" :style="originStyle" @animationend.self="entering = false" @animationcancel.self="entering = false">
+    <!-- Keep the eight slots ready while collapsed, but don't update a hidden grid while editing. -->
+    <div v-if="mode !== 'settings'" v-show="mode === 'compass'" class="compass-view mode-surface" :class="{ 'compass-unfold': entering, 'compass-fold': folding }" :style="originStyle" @animationend.self="entering = false" @animationcancel.self="entering = false">
       <header class="compass-titlebar" @pointerdown="onTitlebarPointerDown" @pointermove="onTitlebarPointerMove" @pointerup="onTitlebarPointerUp" @pointercancel="onTitlebarPointerCancel" @lostpointercapture="onTitlebarPointerCancel">
         <div class="brand"><img src="/cyrene-ui.png" alt="" /><strong>Cyreneの罗盘</strong></div>
         <button class="icon-btn" :title="t('settings')" @click="openSettings"><Icon icon="fluent:settings-24-regular" /></button>
@@ -28,7 +30,7 @@
       <span class="version-badge">v{{ version }}</span>
     </div>
 
-    <div v-else-if="mode === 'settings'" class="settings-view mode-surface">
+    <div v-else class="settings-view mode-surface">
       <header class="titlebar" @pointerdown="onTitlebarPointerDown" @pointermove="onTitlebarPointerMove" @pointerup="onTitlebarPointerUp" @pointercancel="onTitlebarPointerCancel"><div class="brand"><img src="/cyrene-ui.png" alt="" /><strong>Cyreneの罗盘</strong></div><button class="icon-btn close-window-btn" :title="t('backToBall')" @click="returnToBall"><Icon icon="fluent:dismiss-24-regular" /></button></header>
       <div class="settings-layout">
         <aside class="dock"><button v-for="item in dockItems" :key="item.id" class="dock-item" :class="{ active: section === item.id }" :aria-label="t(item.label)" :aria-current="section === item.id ? 'page' : undefined" @click="selectSection(item.id)"><Icon :icon="item.icon" /><label>{{ t(item.label) }}</label></button></aside>
@@ -250,6 +252,7 @@ const windowModes = createWindowModeSwitch({
   resize: applyWindowBounds,
   present(next, previous) {
     resetModeMotion()
+    if (next !== 'ball') cancelFrameProbe()
     entering.value = next === 'compass' && previous === 'ball' && !prefersReducedMotion(settings.value.reduceMotion)
     if (entering.value) updateFoldOrigin()
     mode.value = next
@@ -479,6 +482,40 @@ async function handleIntent(kind, itemId) {
 async function keepListener(promise) {
   try { const unlisten = await promise; if (disposed) unlisten(); else cleanups.push(unlisten) } catch {}
 }
+const probePixel = ref(null)
+let probeFrame = null
+let lastProbe = 0
+function cancelFrameProbe() {
+  if (probeFrame !== null) cancelAnimationFrame(probeFrame)
+  probeFrame = null
+}
+function onViewHidden() {
+  // WebView2 can hide the document before freezing a still-visible native window.
+  if (document.hidden && !disposed && mode.value === 'ball') {
+    invoke('compass_view_hidden').catch(() => {})
+  }
+}
+function onFrameProbe({ payload: sequence }) {
+  if (disposed || mode.value !== 'ball' || sequence <= lastProbe) return
+  // A timed-out frame or IPC reply must not block the next probe.
+  cancelFrameProbe()
+  lastProbe = sequence
+  // Invalidate one pixel without changing the visible ball. A second rAF gives
+  // WebView2 a chance to paint before acknowledging the native probe.
+  const ctx = probePixel.value?.getContext('2d')
+  if (ctx) {
+    ctx.fillRect(0, 0, 1, 1)
+    ctx.clearRect(0, 0, 1, 1)
+  }
+  probeFrame = requestAnimationFrame(() => {
+    probeFrame = requestAnimationFrame(() => {
+      probeFrame = null
+      if (!disposed && mode.value === 'ball' && lastProbe === sequence) {
+        invoke('compass_frame_ready', { sequence }).catch(() => {})
+      }
+    })
+  })
+}
 async function prepareBallAssets() {
   await nextTick()
   const image = ballImageRef.value
@@ -503,7 +540,9 @@ onMounted(async () => {
   document.addEventListener('contextmenu', preventContextMenu, true)
   document.addEventListener('lostpointercapture', lostPointer, true)
   window.addEventListener('blur', cancelGesture)
+  document.addEventListener('visibilitychange', onViewHidden)
   const listeners = Promise.all([
+    keepListener(listen('compass-frame-probe', onFrameProbe)),
     keepListener(listen('compass-show-requested', e => handleIntent('compass', e.payload?.itemId))),
     keepListener(listen('compass-settings-requested', () => handleIntent('settings')))
   ])
@@ -538,6 +577,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  cancelFrameProbe()
   cancelGesture()
   pageAnimation?.cancel()
   clearTimeout(idleTimer)
@@ -546,6 +586,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('contextmenu', preventContextMenu, true)
   document.removeEventListener('lostpointercapture', lostPointer, true)
   window.removeEventListener('blur', cancelGesture)
+  document.removeEventListener('visibilitychange', onViewHidden)
   cleanups.forEach(fn => fn())
 })
 </script>

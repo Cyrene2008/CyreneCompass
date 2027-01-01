@@ -194,6 +194,22 @@ fn request_main(app: &tauri::AppHandle, request: MainRequest) {
 }
 
 #[tauri::command]
+fn compass_frame_ready(window: tauri::WebviewWindow, sequence: u64) {
+    #[cfg(target_os = "windows")]
+    if window.label() == "main" { win_priority::acknowledge(sequence); }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (window, sequence);
+}
+
+#[tauri::command]
+fn compass_view_hidden(window: tauri::WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    if window.label() == "main" { win_priority::request_check(); }
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
+#[tauri::command]
 fn main_window_ready(app: tauri::AppHandle) -> Result<(), String> {
     let win = app.get_webview_window("main").ok_or("主窗口不存在")?;
     if matches!(*MAIN_STARTUP.lock().unwrap_or_else(|p| p.into_inner()), MainStartup::Ready) { return Ok(()); }
@@ -205,7 +221,7 @@ fn main_window_ready(app: tauri::AppHandle) -> Result<(), String> {
         let hwnd = win.hwnd().map_err(|e| e.to_string())?.0;
         set_no_activate(hwnd, true);
         let overlay = app.get_webview_window("compass-overlay").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
-        watch_window_visibility(hwnd, overlay);
+        watch_window_visibility(hwnd, overlay, win.clone());
     }
     let pending = MAIN_STARTUP.lock().unwrap_or_else(|p| p.into_inner()).finish();
     if let Some(request) = pending { request.emit(&app); }
@@ -1185,10 +1201,13 @@ pub(crate) fn ensure_taskbar_hidden(hwnd: windows_sys::Win32::Foundation::HWND) 
 }
 
 #[cfg(target_os = "windows")]
-fn watch_window_visibility(hwnd: windows_sys::Win32::Foundation::HWND, overlay_hwnd: isize) {
+fn watch_window_visibility(hwnd: windows_sys::Win32::Foundation::HWND, overlay_hwnd: isize, main: tauri::WebviewWindow) {
     let handle = hwnd as isize;
+    let Some(wake) = win_priority::listen_for_input(hwnd) else { return };
     thread::spawn(move || {
         let mut tick: u32 = 0;
+        let mut frames = win_priority::FrameWatch::default();
+        let mut urgent = false;
         loop {
             let hwnd = handle as windows_sys::Win32::Foundation::HWND;
             if hwnd.is_null() || QUITTING.load(Ordering::Acquire) {
@@ -1208,8 +1227,9 @@ fn watch_window_visibility(hwnd: windows_sys::Win32::Foundation::HWND, overlay_h
             if !overlay.is_null() {
                 ensure_taskbar_hidden(overlay);
             }
+            let wait = frames.check(&main, handle, visible && !iconic, urgent);
             tick = tick.wrapping_add(1);
-            thread::sleep(Duration::from_millis(500));
+            urgent = wake.recv_timeout(wait).is_ok();
         }
     });
 }
@@ -1231,7 +1251,7 @@ pub fn run() {
     let listener = TcpListener::bind(addr()).expect("无法创建单实例 IPC");
     tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(move |app| {
         #[cfg(target_os = "windows")]
-        win_priority::install(app.handle());
+        win_priority::boost_self();
         start_instance_listener(app.handle().clone(), listener);
         create_tray(app)?;
         compass_mode::init(app.handle().clone());
@@ -1253,5 +1273,5 @@ pub fn run() {
             }
         }
         Ok(())
-    }).invoke_handler(tauri::generate_handler![main_window_ready, set_ball_anchor, restore_ball_position, move_window_clamped, begin_touch_drag, update_touch_drag, end_touch_drag, set_window_mode, system_accent, inspect_path, read_visual_data_url, execute_action, configure_startup, check_update, download_and_launch_update, open_external, set_compass_mode, open_submenu_compass, quit_app, load_settings, save_settings, translation_cache::load_translation_cache, translation_cache::save_translation_cache]).run(tauri::generate_context!()).expect("error while running Cyrene Compass");
+    }).invoke_handler(tauri::generate_handler![main_window_ready, compass_frame_ready, compass_view_hidden, set_ball_anchor, restore_ball_position, move_window_clamped, begin_touch_drag, update_touch_drag, end_touch_drag, set_window_mode, system_accent, inspect_path, read_visual_data_url, execute_action, configure_startup, check_update, download_and_launch_update, open_external, set_compass_mode, open_submenu_compass, quit_app, load_settings, save_settings, translation_cache::load_translation_cache, translation_cache::save_translation_cache]).run(tauri::generate_context!()).expect("error while running Cyrene Compass");
 }
