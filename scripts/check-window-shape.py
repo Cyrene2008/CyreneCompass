@@ -27,6 +27,23 @@ def check_pixels(page, state):
     assert pixels.getpixel((w // 2, h // 2))[3] > 0, f"{state}: missing content"
 
 
+def probe_frame(page, sequence):
+    return page.evaluate("""async sequence => {
+        const nextFrame = () => new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(Error('Frame timed out')), 2500);
+            requestAnimationFrame(() => { clearTimeout(timeout); resolve(); });
+        });
+        const start = window.frameReplies.length;
+        window.emitProbe(sequence);
+        window.emitProbe(sequence); // A repeated probe must not queue a second reply.
+        await nextFrame();
+        if (window.frameReplies.length !== start) throw Error('Acknowledged before a paint opportunity');
+        await nextFrame();
+        await nextFrame();
+        return window.frameReplies.slice(start);
+    }""", sequence)
+
+
 def main():
     dist = Path(__file__).resolve().parents[1] / "dist"
     if not (dist / "index.html").exists():
@@ -37,27 +54,66 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="msedge", headless=True)
             page = browser.new_page(viewport={"width": 88, "height": 88}, color_scheme="dark")
-            page.add_init_script("""window.__TAURI_INTERNALS__ = {
+            page.add_init_script("""
+            const callbacks = [], listeners = new Map();
+            window.frameReplies = [];
+            window.hiddenReports = 0;
+            window.simulateHide = () => {
+              Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+              document.dispatchEvent(new Event('visibilitychange'));
+              delete document.hidden;
+              document.dispatchEvent(new Event('visibilitychange'));
+              return window.hiddenReports;
+            };
+            window.emitProbe = payload => listeners.get('compass-frame-probe')({ payload });
+            window.__TAURI_INTERNALS__ = {
               metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-              transformCallback: () => 1, async invoke(name) {
+              transformCallback: fn => callbacks.push(fn), async invoke(name, args) {
+                if (name === 'plugin:event|listen') {
+                  listeners.set(args.event, callbacks[args.handler - 1]);
+                  return args.handler;
+                }
+                if (name === 'compass_frame_ready') {
+                  window.frameReplies.push(args.sequence);
+                  if (args.sequence === 41) return new Promise(() => {}); // Lost IPC response
+                }
+                if (name === 'compass_view_hidden') window.hiddenReports++;
                 if (name === 'main_window_ready') document.documentElement.dataset.fixtureReady = 'yes';
-                if (name === 'load_settings') return {settingsVersion: 6, compassSize: 420};
-                return name === 'plugin:event|listen' ? 1 : null;
+                if (name === 'load_settings') return {settingsVersion: 6, compassSize: 420, autoHide: false};
+                return null;
               }
             }; window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };""")
             page.goto(f"http://127.0.0.1:{server.server_port}")
             page.locator("html[data-fixture-ready]").wait_for(state="attached")
+            view = page.locator(".compass-view")
+            view.wait_for(state="attached")
+            assert not view.is_visible() and view.locator(".compass-item").count() == 8
+            grid = view.locator(".compass-grid").element_handle()
+            assert page.evaluate("simulateHide()") == 1
+            assert probe_frame(page, 41) == [41]
+            page.evaluate("() => { window.emitProbe(42); window.emitProbe(43); window.emitProbe(42); }")
+            page.wait_for_function("() => window.frameReplies.includes(43)", timeout=3000)
+            assert page.evaluate("window.frameReplies") == [41, 43]
             check_pixels(page, "ball")
             page.locator(".floating-ball").click()
             page.set_viewport_size({"width": 420, "height": 490})
-            view = page.locator(".compass-view")
             view.wait_for()
+            assert grid.evaluate("el => el === document.querySelector('.compass-grid')")
             view.evaluate("(el) => el.getAnimations().forEach(a => {a.pause(); a.currentTime = 85})")
             check_pixels(page, "unfolding")
             view.evaluate("(el) => el.getAnimations().forEach(a => a.finish())")
             check_pixels(page, "expanded")
+            assert page.evaluate("simulateHide()") == 1
+            assert probe_frame(page, 44) == []
+            view.locator(".compass-center").click()
+            view.wait_for(state="hidden")
+            page.set_viewport_size({"width": 88, "height": 88})
+            assert grid.evaluate("el => el.isConnected")
+            assert page.evaluate("simulateHide()") == 2
+            assert probe_frame(page, 45) == [45]
+            check_pixels(page, "collapsed")
             browser.close()
-    print("Ball, unfolding menu, and expanded menu have visible content and transparent corners.")
+    print("Frame replies, retained grid, click/fold, and transparent window corners passed.")
 
 
 if __name__ == "__main__":
