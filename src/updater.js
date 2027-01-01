@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
-export const CURRENT_VERSION = '26.0.6'
+export const CURRENT_VERSION = '27.0.0'
 
 export const updateState = ref({
   checked: false,
